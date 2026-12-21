@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>ارسم بيكسل</title>
+<link href="https://fonts.googleapis.com/css2?family=Handjet:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#1a1c2c;--panel:#333c57;--hi:#ffcd75;--ok:#38b764;--bad:#b13e53;--ink:#f4f4f4}
+*{box-sizing:border-box;margin:0;font-family:Handjet,monospace}
+[hidden]{display:none!important}
+body{background:var(--bg) conic-gradient(#ffffff08 25%,#0000 0 50%,#ffffff08 0 75%,#0000 0) 0 0/32px 32px;color:var(--ink);font-size:22px;max-width:460px;margin:auto;padding:16px 16px calc(24px + env(safe-area-inset-bottom))}
+header{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px}
+h1{color:var(--hi);font-size:40px;text-shadow:4px 4px 0 var(--bad)}
+h2{font-size:28px}
+main,.box,ul,#owner{display:flex;flex-direction:column;gap:14px}
+ul{padding:0;list-style:none}
+.box{background:var(--panel);padding:14px;margin:4px;box-shadow:-4px 0 var(--panel),4px 0 var(--panel),0 -4px var(--panel),0 4px var(--panel)}
+button,input{font-size:24px;border:0;padding:10px;margin:4px;min-height:48px}
+input{background:var(--ink);color:var(--bg);box-shadow:inset 4px 4px #94b0c2;min-width:0}
+button{background:#3b5dc9;color:var(--ink);box-shadow:-4px 0 #000,4px 0 #000,0 -4px #000,0 4px #000,inset -4px -4px #0006}
+button:active{transform:translateY(3px);box-shadow:-4px 0 #000,4px 0 #000,0 -4px #000,0 4px #000,inset 4px 4px #0006}
+:focus-visible{outline:3px solid var(--hi);outline-offset:4px}
+.go{background:var(--ok);color:var(--bg);font-weight:700}
+.bad{background:var(--bad)}
+#mute{font-size:18px}
+#tiles{display:flex;justify-content:center;gap:8px}
+#tiles b{background:var(--hi);color:var(--bg);font-size:38px;width:44px;text-align:center;box-shadow:0 6px #ef7d57}
+li{display:flex;align-items:center;gap:10px}
+li span{flex:1;overflow-wrap:anywhere}
+canvas{width:40px;height:40px;image-rendering:pixelated}
+.on canvas{animation:blink 2.4s steps(1) infinite}
+.off{opacity:.45}
+@keyframes blink{92%{transform:scaleY(.8)}96%{transform:none}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}}
+#toast{position:fixed;bottom:20px;inset-inline:20px;background:var(--hi);color:var(--bg);padding:12px;text-align:center}
+</style>
+</head>
+<body>
+<header><h1>ارسم بيكسل</h1><button id="mute">الصوت: يعمل</button></header>
+<main id="home">
+  <input id="nick" maxlength="20" placeholder="اسمك المستعار">
+  <section class="box">
+    <h2>ادخل بكود</h2>
+    <input id="code" maxlength="6" placeholder="ABC234" dir="ltr">
+    <button id="join" class="go">دخول الغرفة</button>
+  </section>
+  <section class="box">
+    <h2>غرفة جديدة</h2>
+    <input id="title" maxlength="30" placeholder="اسم الغرفة">
+    <button id="temp" class="go">إنشاء غرفة مؤقتة</button>
+    <button id="pin">إنشاء غرفة مثبتة</button>
+  </section>
+  <section class="box"><h2>غرفي</h2><ul id="mine"></ul></section>
+  <button id="google">احفظ غرفي بحساب Google</button>
+</main>
+<main id="lobby" hidden>
+  <h2 id="rname"></h2>
+  <div id="tiles" dir="ltr"></div>
+  <button id="share" class="go">شارك رابط الدعوة</button>
+  <section class="box"><h2>اللاعبون</h2><ul id="players"></ul></section>
+  <p>لوحة الرسم تصل في المرحلة 2.</p>
+  <div id="owner" hidden><button id="recode">غيّر الكود</button><button id="del" class="bad">احذف الغرفة</button></div>
+  <button id="back">رجوع</button>
+</main>
+<div id="toast" role="status" hidden></div>
+<script type="module">
+// الصق إعدادات مشروعك هنا (يجب أن تحتوي databaseURL)
+const config = {
+  apiKey: "PUT_YOUR_KEY",
+  authDomain: "",
+  databaseURL: "",
+  projectId: "",
+  appId: ""
+};
+
+const $ = s => document.querySelector(s);
+function el(tag, props = {}, ...kids) {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...kids);
+  return e;
+}
+function toast(text) {
+  const box = $('#toast');
+  box.textContent = text;
+  box.hidden = false;
+  clearTimeout(box.timer);
+  box.timer = setTimeout(() => box.hidden = true, 3000);
+}
+function avatar(seed) {
+  let h = 2166136261;
+  for (const c of seed) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+  const cv = el('canvas', { width: 8, height: 8 }), g = cv.getContext('2d');
+  g.fillStyle = ['#ffcd75', '#a7f070', '#41a6f6', '#ef7d57', '#73eff7'][(h >>> 0) % 5];
+  for (let y = 1; y < 7; y++) for (let x = 0; x < 4; x++) {
+    h = Math.imul(h ^ (x + y * 7), 16777619);
+    if ((h >>> 13) & 1 || (x === 3 && y > 1)) { g.fillRect(x, y, 1, 1); g.fillRect(7 - x, y, 1, 1); }
+  }
+  g.fillStyle = '#1a1c2c';
+  g.fillRect(2, 3, 1, 1); g.fillRect(5, 3, 1, 1);
+  return cv;
+}
+let muted = localStorage.getItem('muted') === '1', audio;
+const label = () => $('#mute').textContent = muted ? 'الصوت: صامت' : 'الصوت: يعمل';
+label();
+$('#mute').onclick = () => { muted = !muted; localStorage.setItem('muted', muted ? '1' : '0'); label(); };
+document.addEventListener('click', e => {
+  if (muted || !e.target.closest('button')) return;
+  audio ||= new AudioContext();
+  const o = audio.createOscillator(), g = audio.createGain();
+  o.type = 'square'; o.frequency.value = 520; g.gain.value = .04;
+  o.connect(g).connect(audio.destination);
+  o.start(); o.stop(audio.currentTime + .06);
+});
+
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
+import { getAuth, onAuthStateChanged, signInAnonymously, GoogleAuthProvider, linkWithPopup, signInWithCredential } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
+import { getDatabase, ref, get, set, update, remove, push, onValue, onDisconnect } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js';
+
+if (config.apiKey.startsWith('PUT_')) { toast('أضف مفاتيح Firebase في أعلى السكربت داخل index.html'); throw new Error('config'); }
+const app = initializeApp(config), auth = getAuth(app), db = getDatabase(app);
+const at = path => ref(db, path);
+let uid, cur, room, members = {}, subs = [], started = false;
+
+const newCode = () => [...crypto.getRandomValues(new Uint32Array(6))]
+  .map(n => 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[n % 31]).join('');
+const nick = () => {
+  const n = $('#nick').value.trim();
+  if (n) localStorage.setItem('nick', n);
+  else { toast('اكتب اسمك أولاً'); $('#nick').focus(); }
+  return n;
+};
+// يمنع الضغط المكرر ويعرض الأخطاء
+const run = fn => async e => {
+  const b = e?.currentTarget; if (b) b.disabled = true;
+  try { await fn(); } catch (err) { console.error(err); toast('تعذر تنفيذ الطلب. تأكد من الكود والاتصال'); }
+  if (b) b.disabled = false;
+};
+
+async function create(pinned) {
+  const name = nick(); if (!name) return;
+  const id = push(at('rooms')).key, code = newCode();
+  await set(at(`rooms/${id}`), { name: $('#title').value.trim() || `غرفة ${name}`.slice(0, 30), owner: uid, code, pinned, createdAt: Date.now() });
+  await set(at(`codes/${code}`), id);
+  await enter(id);
+}
+async function join(raw) {
+  const code = raw.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (code.length !== 6) return toast('الكود 6 خانات');
+  if (!nick()) return;
+  const id = (await get(at(`codes/${code}`))).val();
+  if (!id) return toast('لا توجد غرفة بهذا الكود');
+  await enter(id, code);
+}
+async function enter(id, code) {
+  const name = nick(); if (!name) return;
+  if (code) await set(at(`keys/${id}/${uid}`), code);
+  await update(at(`members/${id}/${uid}`), { name, online: true });
+  stop();
+  cur = id; room = null; members = {};
+  history.replaceState(null, '', location.pathname);
+  $('#home').hidden = true; $('#lobby').hidden = false;
+  const lost = () => gone(id, 'لم تعد عضواً في هذه الغرفة');
+  subs.push(onValue(at(`rooms/${id}`), s => {
+    room = s.val();
+    if (!room) return gone(id, 'حُذفت الغرفة');
+    set(at(`myrooms/${uid}/${id}`), { name: room.name, pinned: room.pinned, createdAt: room.createdAt, code: room.code, mine: room.owner === uid });
+    render();
+  }, lost));
+  subs.push(onValue(at(`members/${id}`), s => {
+    members = s.val() || {};
+    if (!members[uid]) return lost();
+    render();
+  }, lost));
+  subs.push(onValue(at('.info/connected'), s => {
+    if (!s.val()) return;
+    const online = at(`members/${id}/${uid}/online`);
+    onDisconnect(online).set(false).then(() => set(online, true)).catch(() => {});
+  }));
+}
+function stop() { subs.forEach(off => off()); subs = []; }
+function gone(id, message) {
+  if (cur !== id) return;
+  remove(at(`myrooms/${uid}/${id}`));
+  toast(message); home();
+}
+function render() {
+  if (!room) return;
+  const owner = room.owner === uid;
+  $('#rname').textContent = room.name;
+  $('#tiles').replaceChildren(...[...room.code].map(c => el('b', {}, c)));
+  $('#owner').hidden = !owner;
+  $('#players').replaceChildren(...Object.entries(members).map(([id, m]) => {
+    const li = el('li', { className: m.online ? 'on' : 'off' }, avatar(id),
+      el('span', {}, `${m.name}${id === room.owner ? ' (المالك)' : ''}${m.online ? '' : ' غير متصل'}`));
+    if (owner && id !== uid) li.append(el('button', { className: 'bad', onclick: run(() => kick(id)) }, 'طرد'));
+    return li;
+  }));
+}
+async function kick(user) {
+  if (!confirm('طرد هذا اللاعب؟ سيتغير كود الغرفة أيضاً')) return;
+  await set(at(`banned/${cur}/${user}`), true);
+  await remove(at(`members/${cur}/${user}`));
+  await recode();
+}
+async function recode() {
+  const old = room.code, code = newCode();
+  await set(at(`codes/${code}`), cur);
+  await update(at(`rooms/${cur}`), { code });
+  await remove(at(`codes/${old}`));
+  toast('تغير الكود، والرابط القديم لم يعد يعمل');
+}
+async function destroy(id, code) {
+  for (const path of [`codes/${code}`, `members/${id}`, `keys/${id}`, `banned/${id}`, `rooms/${id}`, `myrooms/${uid}/${id}`])
+    await remove(at(path));
+}
+async function home() {
+  stop(); cur = null;
+  $('#lobby').hidden = true; $('#home').hidden = false;
+  const rooms = (await get(at(`myrooms/${uid}`))).val() || {};
+  const items = [];
+  for (const [id, r] of Object.entries(rooms)) {
+    if (r.mine && !r.pinned && Date.now() - r.createdAt > 864e5) { destroy(id, r.code).catch(() => {}); continue; }
+    items.push(el('li', {}, el('span', {}, `${r.name} (${r.pinned ? 'مثبتة' : 'مؤقتة'})`),
+      el('button', { onclick: run(() => enter(id).catch(async e => {
+        if (!/permission/i.test(String(e))) throw e;
+        await remove(at(`myrooms/${uid}/${id}`)); toast('لم تعد هذه الغرفة متاحة'); await home();
+      })) }, 'ادخل')));
+  }
+  $('#mine').replaceChildren(...(items.length ? items : [el('li', {}, 'لا غرف بعد. أنشئ أول غرفة من الأعلى')]));
+}
+
+$('#nick').value = localStorage.getItem('nick') || '';
+$('#join').onclick = run(() => join($('#code').value));
+$('#temp').onclick = run(() => create(false));
+$('#pin').onclick = run(() => create(true));
+$('#recode').onclick = run(recode);
+$('#del').onclick = run(async () => {
+  if (!confirm('حذف الغرفة نهائياً؟')) return;
+  const id = cur, code = room.code;
+  stop(); cur = null;
+  await destroy(id, code); await home();
+});
+$('#back').onclick = run(async () => {
+  const online = at(`members/${cur}/${uid}/online`);
+  stop();
+  await onDisconnect(online).cancel();
+  set(online, false).catch(() => {});
+  await home();
+});
+$('#share').onclick = async () => {
+  const url = `${location.origin}${location.pathname}#${room.code}`;
+  try {
+    if (navigator.share) await navigator.share({ title: 'ارسم معي', url });
+    else { await navigator.clipboard.writeText(url); toast('نُسخ الرابط'); }
+  } catch { /* أغلق المستخدم نافذة المشاركة */ }
+};
+$('#google').onclick = run(async () => {
+  try { await linkWithPopup(auth.currentUser, new GoogleAuthProvider()); $('#google').hidden = true; toast('تم الربط'); }
+  catch (e) {
+    const credential = GoogleAuthProvider.credentialFromError(e);
+    if (!credential) throw e;
+    await signInWithCredential(auth, credential); location.reload();
+  }
+});
+const fromLink = () => {
+  const code = location.hash.slice(1);
+  if (!code) return;
+  $('#code').value = code.toUpperCase();
+  if ($('#nick').value) run(() => join(code))();
+  else toast('اكتب اسمك ثم اضغط دخول الغرفة');
+};
+addEventListener('hashchange', fromLink);
+onAuthStateChanged(auth, user => {
+  if (!user) return signInAnonymously(auth).catch(() => toast('فعّل الدخول المجهول في Firebase'));
+  uid = user.uid;
+  $('#google').hidden = !user.isAnonymous;
+  if (started) return;
+  started = true;
+  run(async () => { await home(); fromLink(); })();
+});
+</script>
+</body>
+</html>
