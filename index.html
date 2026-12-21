@@ -52,6 +52,7 @@ canvas{width:40px;height:40px;image-rendering:pixelated}
     <button id="pin">إنشاء غرفة مثبتة</button>
   </section>
   <section class="box"><h2>غرفي</h2><ul id="mine"></ul></section>
+  <button id="solo">ارسم لوحدك</button>
   <button id="google">احفظ غرفي بحساب Google</button>
 </main>
 <main id="lobby" hidden>
@@ -59,13 +60,14 @@ canvas{width:40px;height:40px;image-rendering:pixelated}
   <div id="tiles" dir="ltr"></div>
   <button id="share" class="go">شارك رابط الدعوة</button>
   <section class="box"><h2>اللاعبون</h2><ul id="players"></ul></section>
-  <p>لوحة الرسم تصل في المرحلة 2.</p>
+  <button id="draw" class="go">ارسم</button>
   <div id="owner" hidden><button id="recode">غيّر الكود</button><button id="del" class="bad">احذف الغرفة</button></div>
   <button id="back">رجوع</button>
 </main>
 <div id="toast" role="status" hidden></div>
 <script type="module">
-// الصق إعدادات مشروعك هنا (يجب أن تحتوي databaseURL)
+// ===== إعدادات Firebase =====
+// إعدادات مشروع Firebase (يجب أن تحتوي databaseURL)
 const config = {
   apiKey: "AIzaSyAaCmNNwkhuvv54GyyamYqPqRC4gf5aDIU",
   authDomain: "pixel-art-85d19.firebaseapp.com",
@@ -75,6 +77,254 @@ const config = {
   messagingSenderId: "53802186571",
   appId: "1:53802186571:web:4d7484def36994e0631ace"
 };
+
+// ===== أدوات الرسم =====
+// خط متصل بين خليتين (Bresenham)
+function line(x0, y0, x1, y1, plot) {
+  const dx = Math.abs(x1 - x0), dy = -Math.abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
+  let e = dx + dy;
+  for (;;) {
+    plot(x0, y0);
+    if (x0 === x1 && y0 === y1) return;
+    const e2 = 2 * e;
+    if (e2 >= dy) { e += dy; x0 += sx; }
+    if (e2 <= dx) { e += dx; y0 += sy; }
+  }
+}
+function rect(x0, y0, x1, y1, plot) {
+  line(x0, y0, x1, y0, plot); line(x1, y0, x1, y1, plot);
+  line(x1, y1, x0, y1, plot); line(x0, y1, x0, y0, plot);
+}
+function ellipse(x0, y0, x1, y1, plot) {
+  const l = Math.min(x0, x1), r = Math.max(x0, x1), t = Math.min(y0, y1), b = Math.max(y0, y1);
+  const a = (r - l) / 2, c = (b - t) / 2;
+  if (!a || !c) return line(l, t, r, b, plot);
+  const arc = (v, mid, half, other) => other * Math.sqrt(Math.max(0, 1 - ((v - mid) / half) ** 2));
+  for (let x = l; x <= r; x++) { const y = Math.round(t + c - arc(x, l + a, a, c)); plot(x, y); plot(x, t + b - y); }
+  for (let y = t; y <= b; y++) { const x = Math.round(l + a - arc(y, t + c, c, a)); plot(x, y); plot(l + r - x, y); }
+}
+// تعبئة المنطقة المتصلة داخل بيانات RGBA
+function fill(data, n, x, y, rgba) {
+  if (x < 0 || y < 0 || x >= n || y >= n) return false;
+  const px = new Uint32Array(data.buffer), value = new Uint32Array(new Uint8ClampedArray(rgba).buffer)[0];
+  const target = px[y * n + x];
+  if (target === value) return false;
+  const stack = [y * n + x];
+  while (stack.length) {
+    const i = stack.pop();
+    if (px[i] !== target) continue;
+    px[i] = value;
+    if (i % n) stack.push(i - 1);
+    if (i % n < n - 1) stack.push(i + 1);
+    if (i >= n) stack.push(i - n);
+    if (i < n * n - n) stack.push(i + n);
+  }
+  return true;
+}
+
+// ===== لوحة الرسم =====
+
+const PALETTES = {
+  'Sweetie 16': ['#1a1c2c','#5d275d','#b13e53','#ef7d57','#ffcd75','#a7f070','#38b764','#257179','#29366f','#3b5dc9','#41a6f6','#73eff7','#f4f4f4','#94b0c2','#566c86','#333c57'],
+  'PICO-8': ['#000000','#1d2b53','#7e2553','#008751','#ab5236','#5f574f','#c2c3c7','#fff1e8','#ff004d','#ffa300','#ffec27','#00e436','#29adff','#83769c','#ff77a8','#ffccaa'],
+  'Game Boy': ['#0f380f','#306230','#8bac0f','#9bbc0f'],
+  'رمادي': ['#000000','#242424','#494949','#6d6d6d','#929292','#b6b6b6','#dbdbdb','#ffffff']
+};
+const NAMES = { pen: 'قلم', eraser: 'ممحاة', fill: 'دلو', picker: 'قطارة', line: 'خط', rect: 'مستطيل', circle: 'دائرة' };
+const KEYS = { KeyP: 'pen', KeyE: 'eraser', KeyF: 'fill', KeyI: 'picker', KeyL: 'line', KeyR: 'rect', KeyC: 'circle' };
+const SHAPES = { line, rect, circle: ellipse };
+const rgba = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)).concat(255);
+
+const CSS = `
+#board{position:fixed;inset:0;z-index:5;background:var(--bg);display:flex;flex-direction:column;padding:env(safe-area-inset-top) 8px env(safe-area-inset-bottom);user-select:none;-webkit-user-select:none}
+#board nav{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;padding:4px 0}
+#board button,#board select{font-size:20px;min-height:44px;margin:4px;padding:6px 12px}
+#board [aria-pressed=true]{background:var(--hi);color:var(--bg)}
+#stage{flex:1;min-height:0;overflow:hidden;display:grid;place-items:center;touch-action:none;container-type:size}
+#stage canvas{width:96cqmin;height:96cqmin;image-rendering:pixelated}
+#colors{display:grid;grid-template-columns:repeat(8,1fr);width:100%;max-width:460px;margin:auto}
+#board [data-color][aria-pressed=true]{outline:3px solid #fff;outline-offset:-6px}
+#tools,#extra{width:100%;max-width:460px;margin:auto}
+#tools{display:grid;grid-template-columns:repeat(4,1fr)}
+#extra{display:flex;align-items:center}
+#extra input{width:48px;height:40px;padding:4px;flex:none}
+#recent{display:flex;flex:1;min-width:0}
+#recent button{flex:1;min-width:0;max-width:34px;padding:0;margin:4px 3px}
+#colors button{min-height:34px;padding:0}`;
+
+let root, onKey;
+function closeBoard() {
+  if (!root) return;
+  root.remove(); root = null;
+  document.body.style.overflow = '';
+  removeEventListener('keydown', onKey);
+}
+
+function openBoard(key) {
+  closeBoard();
+  const h = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+  const btn = (textContent, onclick) => h('button', { textContent, onclick });
+  const press = (b, on) => b.setAttribute('aria-pressed', on);
+  const cv = h('canvas'), g = cv.getContext('2d', { willReadFrequently: true });
+  const stage = h('div', { id: 'stage' }, cv);
+  const pts = new Map();
+  let n, tool = 'pen', color = PALETTES['Sweetie 16'][0], brush = 1, undo = [], redo = [], view, stroke = null, pinch = null;
+
+  const store = {
+    get: k => { try { return localStorage.getItem(k); } catch { return null; } },
+    set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* التخزين ممتلئ أو محظور */ } }
+  };
+  const save = () => { store.set(`px:${key}:${n}`, cv.toDataURL()); store.set(`px:${key}:size`, n); };
+  const paint = () => cv.style.transform = `translate(${view.x}px,${view.y}px) scale(${view.s})`;
+  const zoom = s => Math.min(16, Math.max(.5, s));
+  const shot = () => g.getImageData(0, 0, n, n);
+
+  function load(size) {
+    n = size; cv.width = cv.height = n; undo = []; redo = []; view = { x: 0, y: 0, s: 1 }; paint();
+    cv.style.background = `conic-gradient(#fff 25%,#dde 0 50%,#fff 0 75%,#dde 0) 0 0/${200 / n}% ${200 / n}%`;
+    const data = store.get(`px:${key}:${n}`);
+    if (data) { const img = new Image(); img.onload = () => { if (n === size) g.drawImage(img, 0, 0); }; img.src = data; }
+    store.set(`px:${key}:size`, n);
+  }
+  function step(from, to) {
+    if (stroke || !from.length) return;
+    to.push(shot()); g.putImageData(from.pop(), 0, 0); save();
+  }
+  const stamp = (x, y) => {
+    const o = brush >> 1;
+    if (tool !== 'eraser') { g.fillStyle = color; g.fillRect(x - o, y - o, brush, brush); }
+    else g.clearRect(x - o, y - o, brush, brush);
+  };
+  const cell = e => { const r = cv.getBoundingClientRect(); return [Math.floor((e.clientX - r.left) * n / r.width), Math.floor((e.clientY - r.top) * n / r.height)]; };
+  const two = () => {
+    const [a, b] = [...pts.values()], r = stage.getBoundingClientRect();
+    return { x: (a[0] + b[0]) / 2 - r.left - r.width / 2, y: (a[1] + b[1]) / 2 - r.top - r.height / 2, d: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1 };
+  };
+
+  let timer, prev = 'pen', recent = [];
+  try { recent = JSON.parse(store.get('px:recent')) || []; } catch { /* قيمة تالفة */ }
+  const sample = (img, x, y) => {
+    const i = (y * n + x) * 4, d = img.data;
+    if (x < 0 || y < 0 || x >= n || y >= n || !d[i + 3]) return false;
+    setColor('#' + [d[i], d[i + 1], d[i + 2]].map(v => v.toString(16).padStart(2, '0')).join(''));
+    return true;
+  };
+  const push = before => { undo.push(before); if (undo.length > 50) undo.shift(); redo = []; save(); };
+
+  stage.onpointerdown = e => {
+    clearTimeout(timer);
+    stage.setPointerCapture(e.pointerId);
+    pts.set(e.pointerId, [e.clientX, e.clientY]);
+    if (pts.size === 1) {
+      const [x, y] = cell(e), before = shot();
+      stroke = { id: e.pointerId, before, x, y, x0: x, y0: y, at: [e.clientX, e.clientY] };
+      if (tool === 'picker') sample(before, x, y);
+      else if (tool === 'fill') { const img = shot(); if (fill(img.data, n, x, y, rgba(color))) g.putImageData(img, 0, 0); }
+      else stamp(x, y);
+      // ضغطة مطولة باللمس أو القلم = قطارة
+      if (e.pointerType !== 'mouse') timer = setTimeout(() => {
+        if (stroke && sample(stroke.before, x, y)) { g.putImageData(stroke.before, 0, 0); stroke = null; navigator.vibrate?.(30); }
+      }, 450);
+    } else if (pts.size === 2) {
+      // الإصبع الثاني يلغي الخط ويبدأ التكبير
+      if (stroke) { g.putImageData(stroke.before, 0, 0); stroke = null; }
+      pinch = { ...two(), v: { ...view } };
+    }
+  };
+  stage.onpointermove = e => {
+    if (!pts.has(e.pointerId)) return;
+    pts.set(e.pointerId, [e.clientX, e.clientY]);
+    if (pts.size > 1 && pinch) {
+      const t = two(), s = zoom(pinch.v.s * t.d / pinch.d), k = s / pinch.v.s;
+      view = { s, x: t.x - (pinch.x - pinch.v.x) * k, y: t.y - (pinch.y - pinch.v.y) * k };
+      return paint();
+    }
+    if (stroke?.id !== e.pointerId) return;
+    const [cx, cy] = cell(e);
+    if (cx !== stroke.x0 || cy !== stroke.y0 || Math.hypot(e.clientX - stroke.at[0], e.clientY - stroke.at[1]) > 8) clearTimeout(timer);
+    if (tool === 'fill') return;
+    if (tool === 'picker') return void sample(stroke.before, cx, cy);
+    if (SHAPES[tool]) { g.putImageData(stroke.before, 0, 0); return void SHAPES[tool](stroke.x0, stroke.y0, cx, cy, stamp); }
+    const list = e.getCoalescedEvents?.();
+    for (const c of list?.length ? list : [e]) {
+      const [x, y] = cell(c);
+      line(stroke.x, stroke.y, x, y, stamp);
+      stroke.x = x; stroke.y = y;
+    }
+  };
+  stage.onpointerup = stage.onpointercancel = e => {
+    clearTimeout(timer);
+    pts.delete(e.pointerId);
+    if (pts.size < 2) pinch = null;
+    if (stroke?.id !== e.pointerId) return;
+    const { before } = stroke; stroke = null;
+    if (tool === 'picker') return pick(prev);
+    if (!shot().data.some((v, i) => v !== before.data[i])) return;
+    push(before);
+    if (tool !== 'eraser') {
+      recent = [color, ...recent.filter(c => c !== color)].slice(0, 8);
+      store.set('px:recent', JSON.stringify(recent));
+      showRecent();
+    }
+  };
+  stage.onwheel = e => { e.preventDefault(); view.s = zoom(view.s * (e.deltaY < 0 ? 1.2 : 1 / 1.2)); paint(); };
+
+  const toolButtons = Object.entries(NAMES).map(([t, name]) => { const b = btn(name, () => pick(t)); b.dataset.tool = t; return b; });
+  const pick = t => { if (t === 'picker' && tool !== 'picker') prev = tool; tool = t; toolButtons.forEach(b => press(b, b.dataset.tool === t)); };
+  const setBrush = v => { brush = v; thick.textContent = `السُمك ${v}`; };
+  const thick = btn('السُمك 1', () => setBrush(brush % 4 + 1));
+  const wipe = btn('مسح', () => {
+    if (stroke) return;
+    const before = shot();
+    if (!before.data.some(v => v)) return;
+    g.clearRect(0, 0, n, n); push(before);
+  });
+  const sizes = h('select', { ariaLabel: 'مقاس اللوحة' }, ...[16, 32, 48, 64, 128].map(v => h('option', { value: v, textContent: `${v}×${v}` })));
+  sizes.onchange = () => load(+sizes.value);
+  const setColor = c => {
+    color = c; input.value = c;
+    if (tool === 'eraser') pick('pen');
+    root.querySelectorAll('[data-color]').forEach(b => press(b, b.dataset.color === c));
+  };
+  const swatch = c => {
+    const b = btn('', () => setColor(c));
+    b.style.background = c; b.ariaLabel = c; b.dataset.color = c; press(b, c === color);
+    return b;
+  };
+  const input = h('input', { type: 'color', ariaLabel: 'منتقي الألوان', value: color });
+  input.oninput = () => setColor(input.value);
+  const colors = h('div', { id: 'colors' }), recentBox = h('div', { id: 'recent' });
+  const showRecent = () => recentBox.replaceChildren(...recent.map(swatch));
+  const palettes = h('select', { ariaLabel: 'لوحة الألوان' }, ...Object.keys(PALETTES).map(k => h('option', { value: k, textContent: k })));
+  const showPalette = () => colors.replaceChildren(...PALETTES[palettes.value].map(swatch));
+  palettes.onchange = () => { store.set('px:palette', palettes.value); showPalette(); };
+  palettes.value = PALETTES[store.get('px:palette')] ? store.get('px:palette') : 'Sweetie 16';
+  showPalette(); showRecent();
+
+  root = h('div', { id: 'board' }, h('style', { textContent: CSS }),
+    h('nav', {}, btn('رجوع', closeBoard), btn('تراجع', () => step(undo, redo)), btn('إعادة', () => step(redo, undo)), sizes),
+    stage, h('div', { id: 'tools' }, ...toolButtons, wipe), h('div', { id: 'extra' }, palettes, input, recentBox), colors);
+  root.querySelector('nav').append(thick);
+  onKey = e => {
+    if (e.ctrlKey || e.metaKey) {
+      if (e.code !== 'KeyZ' && e.code !== 'KeyY') return;
+      e.preventDefault();
+      return e.code === 'KeyY' || e.shiftKey ? step(redo, undo) : step(undo, redo);
+    }
+    if (stroke) return;
+    if (KEYS[e.code]) pick(KEYS[e.code]);
+    else if (/^[1-4]$/.test(e.key)) setBrush(+e.key);
+  };
+  addEventListener('keydown', onKey);
+  document.body.style.overflow = 'hidden';
+  document.body.append(root);
+  pick('pen');
+  const last = +store.get(`px:${key}:size`) || 32;
+  sizes.value = last;
+  load(last);
+}
+
+// ===== الموقع والغرف =====
 
 const $ = s => document.querySelector(s);
 function el(tag, props = {}, ...kids) {
@@ -122,7 +372,7 @@ import { getDatabase, ref, get, set, update, remove, push, onValue, onDisconnect
 if (config.apiKey.startsWith('PUT_')) { toast('أضف مفاتيح Firebase في أعلى السكربت داخل index.html'); throw new Error('config'); }
 const app = initializeApp(config), auth = getAuth(app), db = getDatabase(app);
 const at = path => ref(db, path);
-let uid, cur, room, members = {}, subs = [], started = false;
+let uid, cur, room, members = {}, subs = [], started = false, presence = null;
 
 const newCode = () => [...crypto.getRandomValues(new Uint32Array(6))]
   .map(n => 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[n % 31]).join('');
@@ -158,8 +408,9 @@ async function enter(id, code) {
   const name = nick(); if (!name) return;
   if (code) await set(at(`keys/${id}/${uid}`), code);
   await update(at(`members/${id}/${uid}`), { name, online: true });
-  stop();
-  cur = id; room = null; members = {};
+  stop(cur !== id);
+  cur = id;
+  sessionStorage.setItem('room', id); room = null; members = {};
   history.replaceState(null, '', location.pathname);
   $('#home').hidden = true; $('#lobby').hidden = false;
   const lost = () => gone(id, 'لم تعد عضواً في هذه الغرفة');
@@ -177,10 +428,18 @@ async function enter(id, code) {
   subs.push(onValue(at('.info/connected'), s => {
     if (!s.val()) return;
     const online = at(`members/${id}/${uid}/online`);
+    presence = `members/${id}/${uid}/online`;
     onDisconnect(online).set(false).then(() => set(online, true)).catch(() => {});
   }));
 }
-function stop() { subs.forEach(off => off()); subs = []; }
+function stop(offline) {
+  closeBoard();
+  subs.forEach(off => off()); subs = [];
+  if (!presence) return;
+  const p = at(presence); presence = null;
+  // عند المغادرة الاختيارية فقط نكتب «غير متصل»، كي لا ننشئ عضواً شبحاً بعد الطرد
+  onDisconnect(p).cancel().then(() => offline && set(p, false)).catch(() => {});
+}
 function gone(id, message) {
   if (cur !== id) return;
   remove(at(`myrooms/${uid}/${id}`));
@@ -218,6 +477,7 @@ async function destroy(id, code) {
 }
 async function home() {
   stop(); cur = null;
+  sessionStorage.removeItem('room');
   $('#lobby').hidden = true; $('#home').hidden = false;
   const rooms = (await get(at(`myrooms/${uid}`))).val() || {};
   const items = [];
@@ -243,13 +503,9 @@ $('#del').onclick = run(async () => {
   stop(); cur = null;
   await destroy(id, code); await home();
 });
-$('#back').onclick = run(async () => {
-  const online = at(`members/${cur}/${uid}/online`);
-  stop();
-  await onDisconnect(online).cancel();
-  set(online, false).catch(() => {});
-  await home();
-});
+$('#solo').onclick = () => openBoard('solo');
+$('#draw').onclick = () => openBoard(cur);
+$('#back').onclick = run(async () => { stop(true); await home(); });
 $('#share').onclick = async () => {
   const url = `${location.origin}${location.pathname}#${room.code}`;
   try {
@@ -279,7 +535,12 @@ onAuthStateChanged(auth, user => {
   $('#google').hidden = !user.isAnonymous;
   if (started) return;
   started = true;
-  run(async () => { await home(); fromLink(); })();
+  run(async () => {
+    const last = sessionStorage.getItem('room');
+    await home();
+    if (location.hash) fromLink();
+    else if (last) await enter(last);
+  })();
 });
 </script>
 </body>
