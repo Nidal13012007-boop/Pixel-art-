@@ -33,7 +33,7 @@ canvas{width:40px;height:40px;image-rendering:pixelated}
 .off{opacity:.45}
 @keyframes blink{92%{transform:scaleY(.8)}96%{transform:none}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important}}
-#toast{position:fixed;bottom:20px;inset-inline:20px;background:var(--hi);color:var(--bg);padding:12px;text-align:center}
+#toast{position:fixed;z-index:9;bottom:20px;inset-inline:20px;background:var(--hi);color:var(--bg);padding:12px;text-align:center}
 </style>
 </head>
 <body>
@@ -60,7 +60,9 @@ canvas{width:40px;height:40px;image-rendering:pixelated}
   <div id="tiles" dir="ltr"></div>
   <button id="share" class="go">شارك رابط الدعوة</button>
   <section class="box"><h2>اللاعبون</h2><ul id="players"></ul></section>
+  <section class="box" id="gal" hidden><h2>المعرض</h2><div id="gallist" style="display:flex;flex-direction:column;gap:14px"></div></section>
   <button id="draw" class="go">ارسم</button>
+  <button id="coop" class="go">ارسم معاً (لوحة مشتركة)</button>
   <div id="owner" hidden><button id="recode">غيّر الكود</button><button id="del" class="bad">احذف الغرفة</button></div>
   <button id="back">رجوع</button>
 </main>
@@ -127,6 +129,19 @@ function remap(src, dst, n, from) {
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const [i, j] = from(x, y); b[y * n + x] = a[j * n + i]; }
 }
 
+// فروق بكسلات بين لقطتين: [موضع، قبل، بعد]
+function delta(a, b) {
+  const A = new Uint32Array(a.buffer), B = new Uint32Array(b.buffer), d = [];
+  for (let i = 0; i < A.length; i++) if (A[i] !== B[i]) d.push([i, A[i], B[i]]);
+  return d;
+}
+// لون ثابت لكل مستخدم من معرّفه
+function tint(seed) {
+  let h = 7;
+  for (const c of seed) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+  return ['#ffcd75', '#a7f070', '#41a6f6', '#ef7d57', '#73eff7'][(h >>> 0) % 5];
+}
+
 // ===== لوحة الرسم =====
 
 const PALETTES = {
@@ -176,7 +191,7 @@ function closeBoard() {
   removeEventListener('keydown', onKey);
 }
 
-function openBoard(key) {
+function openBoard(key, toGallery, collab) {
   closeBoard();
   const h = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
   const btn = (textContent, onclick) => h('button', { textContent, onclick });
@@ -185,9 +200,12 @@ function openBoard(key) {
   const layers = [0, 1, 2].map(() => h('canvas'));
   const ctx = layers.map(c => { c.dataset.layer = ''; return c.getContext('2d', { willReadFrequently: true }); });
   const small = mini.getContext('2d', { willReadFrequently: true });
-  const stage = h('div', { id: 'stage' }, cv, ...layers, over, mini);
+  const tags = h('div', { style: 'grid-area:1/1;width:96cqmin;height:96cqmin;position:relative;pointer-events:none' });
+  const stage = h('div', { id: 'stage' }, cv, ...layers, over, tags, mini);
   let L = 0, g = ctx[0], sym = 0, perfect = false, dither = false, copy = false, noGrid = false, sel = null, ref = null;
   const pts = new Map();
+  let hook;
+  const who = h('div', { style: 'text-align:center;font-size:20px' });
   let n, tool = 'pen', color = PALETTES['Sweetie 16'][0], brush = 1, undo = [], redo = [], view, stroke = null, pinch = null;
 
   const store = {
@@ -195,8 +213,8 @@ function openBoard(key) {
     set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* التخزين ممتلئ أو محظور */ } }
   };
   const slot = l => `px:${key}:${n}` + (l ? `:${l}` : '');
-  const save = (l = L) => { store.set(slot(l), layers[l].toDataURL()); store.set(`px:${key}:size`, n); };
-  const paint = () => [cv, ...layers, over].forEach(c => c.style.transform = `translate(${view.x}px,${view.y}px) scale(${view.s})`);
+  const save = (l = L) => { if (collab) return; store.set(slot(l), layers[l].toDataURL()); store.set(`px:${key}:size`, n); };
+  const paint = () => [cv, ...layers, over, tags].forEach(c => c.style.transform = `translate(${view.x}px,${view.y}px) scale(${view.s})`);
   const zoom = s => Math.min(16, Math.max(.5, s));
   const shot = () => g.getImageData(0, 0, n, n);
 
@@ -219,9 +237,17 @@ function openBoard(key) {
     store.set(`px:${key}:size`, n);
     ref?.trace();
   }
+  // تراجع التعاون: يعيد بكسلاتي فقط، ويترك ما غيّره غيري
+  function stepDelta(e, to) {
+    const img = ctx[0].getImageData(0, 0, n, n), px = new Uint32Array(img.data.buffer), back = [];
+    for (const [i, a, b] of e.d) if (px[i] === b) { px[i] = a; back.push([i, b, a]); }
+    ctx[0].putImageData(img, 0, 0); to.push({ l: 0, d: back }); unselect();
+  }
   function step(from, to) {
     if (stroke || !from.length) return;
-    const { l, img } = from.pop();
+    const e = from.pop();
+    if (e.d) return stepDelta(e, to);
+    const { l, img } = e;
     to.push({ l, img: ctx[l].getImageData(0, 0, n, n) });
     ctx[l].putImageData(img, 0, 0); unselect(); save(l);
   }
@@ -295,7 +321,7 @@ function openBoard(key) {
     setColor('#' + [d[i], d[i + 1], d[i + 2]].map(v => v.toString(16).padStart(2, '0')).join(''));
     return true;
   };
-  const push = before => { undo.push({ l: L, img: before }); if (undo.length > 50) undo.shift(); redo = []; save(); };
+  const push = before => { undo.push(collab ? { l: 0, d: delta(before.data, shot().data) } : { l: L, img: before }); if (undo.length > 50) undo.shift(); redo = []; save(); };
 
   stage.onpointerdown = e => {
     clearTimeout(timer);
@@ -329,6 +355,7 @@ function openBoard(key) {
     }
     if (stroke?.id !== e.pointerId) return;
     const [cx, cy] = cell(e);
+    hook?.move(cx, cy);
     if (cx !== stroke.x0 || cy !== stroke.y0 || Math.hypot(e.clientX - stroke.at[0], e.clientY - stroke.at[1]) > 8) clearTimeout(timer);
     if (tool === 'fill') return;
     if (tool === 'picker') return void sample(stroke.under, cx, cy);
@@ -346,6 +373,7 @@ function openBoard(key) {
     pts.delete(e.pointerId);
     if (pts.size < 2) pinch = null;
     if (stroke?.id !== e.pointerId) return;
+    hook?.move();
     const { before, to, piece } = stroke; stroke = null;
     if (tool === 'select') { sel = to || (piece ? sel : null); mark(sel); }
     if (tool === 'picker') return pick(prev);
@@ -365,6 +393,7 @@ function openBoard(key) {
   const thick = btn('السُمك 1', () => setBrush(brush % 4 + 1));
   const wipe = btn('مسح', () => {
     if (stroke) return;
+    if (collab) return hook?.clear();
     const before = shot();
     if (!before.data.some(v => v)) return;
     g.clearRect(0, 0, n, n); push(before);
@@ -402,6 +431,7 @@ function openBoard(key) {
     x.imageSmoothingEnabled = false; x.drawImage(mini, 0, 0, n * k, n * k);
     c.toBlob(b => download(b, `pixel-${n}-x${k}.png`));
   };
+  const snap = () => { draw(); const c = h('canvas', { width: n, height: n }); c.getContext('2d').drawImage(mini, 0, 0, n, n); return c.toDataURL('image/png'); };
   const saveProject = () => download(new Blob([JSON.stringify({ app: 'pixel-draw', n, layers: layers.map(c => c.toDataURL()) })], { type: 'application/json' }), `pixel-${n}.json`);
   const withProject = fn => choose('.json,application/json', async file => {
     try {
@@ -488,12 +518,12 @@ function openBoard(key) {
     btn('قلب ↔', () => turn((x, y) => [n - 1 - x, y])), btn('قلب ↕', () => turn((x, y) => [x, n - 1 - y])), btn('تدوير', () => turn((x, y) => [y, n - 1 - x])),
     toggle('إخفاء الشبكة', () => { noGrid = !noGrid; grid(); return noGrid; }));
 
-  const files = h('div', { id: 'files', hidden: true }, btn('PNG ×8', () => png(8)), btn('PNG ×16', () => png(16)), btn('صورة مقارنة', compare),
+  const files = h('div', { id: 'files', hidden: true }, btn('PNG ×8', () => png(8)), btn('PNG ×16', () => png(16)), btn('صورة مقارنة', compare), ...(toGallery ? [btn('حفظ بالمعرض', () => toGallery(snap(), n))] : []),
     btn('حفظ مشروع', saveProject), btn('فتح مشروع', openProject), btn('صورة مرجعية', () => choose('image/*', openRef)));
 
   root = h('div', { id: 'board' }, h('style', { textContent: CSS }),
     h('nav', {}, btn('رجوع', closeBoard), btn('تراجع', () => step(undo, redo)), btn('إعادة', () => step(redo, undo)), sizes),
-    stage, pro, files, h('div', { id: 'tools' }, ...toolButtons, wipe), h('div', { id: 'extra' }, palettes, input, recentBox), colors);
+    ...(collab ? [who] : []), stage, pro, files, h('div', { id: 'tools' }, ...toolButtons, wipe), h('div', { id: 'extra' }, palettes, input, recentBox), colors);
   root.querySelector('nav').append(thick, btn('المزيد', () => { files.hidden = true; pro.hidden = !pro.hidden; }), btn('ملف', () => { pro.hidden = true; files.hidden = !files.hidden; }));
   onKey = e => {
     if (e.ctrlKey || e.metaKey) {
@@ -509,9 +539,31 @@ function openBoard(key) {
   document.body.style.overflow = 'hidden';
   document.body.append(root);
   pick('pen');
-  const last = +store.get(`px:${key}:size`) || 32;
+  const last = collab ? collab.n : +store.get(`px:${key}:size`) || 32;
   sizes.value = last;
   load(last);
+  if (collab) {
+    sizes.disabled = true;
+    hook = collab.start({
+      alive: () => mini.isConnected,
+      px: () => new Uint32Array(ctx[0].getImageData(0, 0, n, n).data.buffer),
+      // بكسلات الآخرين تُكتب على الطبقة 0، وتُحدَّث لقطة الخط الجاري كي لا يمحوها
+      put: list => {
+        const img = ctx[0].getImageData(0, 0, n, n), p = new Uint32Array(img.data.buffer);
+        const q = stroke && L === 0 && new Uint32Array(stroke.before.data.buffer);
+        for (const [i, v] of list) { p[i] = v; if (q) q[i] = v; }
+        ctx[0].putImageData(img, 0, 0);
+      },
+      marks: all => {
+        tags.replaceChildren(...Object.entries(all).filter(([u]) => u !== uid).map(([u, m]) => h('i', {
+          style: `position:absolute;left:${m.x * 100 / n}%;top:${m.y * 100 / n}%;width:${100 / n}%;height:${100 / n}%;background:${tint(u)};outline:2px solid #000;outline-offset:-2px`
+        })));
+        who.replaceChildren(...Object.entries(members).filter(([, m]) => m.online).map(([u, m]) => h('span', {
+          style: `color:${tint(u)};margin:0 8px`, textContent: `■ ${m.name}${u === uid ? ' (أنت)' : ''}`
+        })));
+      }
+    });
+  }
   const tick = () => { if (!mini.isConnected) return; draw(); requestAnimationFrame(tick); };
   tick();
 }
@@ -559,12 +611,12 @@ document.addEventListener('click', e => {
 
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import { getAuth, onAuthStateChanged, signInAnonymously, GoogleAuthProvider, linkWithPopup, signInWithCredential } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
-import { getDatabase, ref, get, set, update, remove, push, onValue, onDisconnect } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js';
+import { getDatabase, ref, get, set, update, remove, push, onValue, onDisconnect, onChildAdded, onChildChanged, onChildRemoved } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js';
 
 if (config.apiKey.startsWith('PUT_')) { toast('أضف مفاتيح Firebase في أعلى السكربت داخل index.html'); throw new Error('config'); }
 const app = initializeApp(config), auth = getAuth(app), db = getDatabase(app);
 const at = path => ref(db, path);
-let uid, cur, room, members = {}, subs = [], started = false, presence = null;
+let uid, cur, room, members = {}, gallery = {}, subs = [], started = false, presence = null;
 
 const newCode = () => [...crypto.getRandomValues(new Uint32Array(6))]
   .map(n => 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[n % 31]).join('');
@@ -602,7 +654,7 @@ async function enter(id, code) {
   await update(at(`members/${id}/${uid}`), { name, online: true });
   stop(cur !== id);
   cur = id;
-  sessionStorage.setItem('room', id); room = null; members = {};
+  sessionStorage.setItem('room', id); room = null; members = {}; gallery = {};
   history.replaceState(null, '', location.pathname);
   $('#home').hidden = true; $('#lobby').hidden = false;
   const lost = () => gone(id, 'لم تعد عضواً في هذه الغرفة');
@@ -617,6 +669,7 @@ async function enter(id, code) {
     if (!members[uid]) return lost();
     render();
   }, lost));
+  subs.push(onValue(at(`gallery/${id}`), s => { gallery = s.val() || {}; render(); }, () => {}));
   subs.push(onValue(at('.info/connected'), s => {
     if (!s.val()) return;
     const online = at(`members/${id}/${uid}/online`);
@@ -649,6 +702,92 @@ function render() {
     if (owner && id !== uid) li.append(el('button', { className: 'bad', onclick: run(() => kick(id)) }, 'طرد'));
     return li;
   }));
+  renderGallery(owner);
+}
+function renderGallery(owner) {
+  $('#gal').hidden = !room.pinned;
+  const items = Object.entries(gallery).sort((a, b) => b[1].at - a[1].at).map(([k, g]) => {
+    const box = el('div', { style: 'display:flex;flex-direction:column;align-items:center' },
+      el('img', { src: g.img, alt: g.name, style: 'width:100%;max-width:256px;image-rendering:pixelated;background:#fff' }),
+      el('span', {}, `${g.name} (${g.n}×${g.n})`),
+      el('div', {}, el('button', { onclick: () => save8(g) }, 'تنزيل ×8')));
+    if (owner || g.by === uid) box.lastChild.append(el('button', { className: 'bad', onclick: run(async () => {
+      if (confirm('حذف هذه الرسمة؟')) await remove(at(`gallery/${cur}/${k}`));
+    }) }, 'حذف'));
+    return box;
+  });
+  $('#gallist').replaceChildren(...(items.length ? items : [el('span', {}, 'لا رسمات بعد. من اللوحة: ملف ← حفظ بالمعرض')]));
+}
+// تنزيل رسمة المعرض مكبّرة ×8 بحواف حادة
+function save8(g) {
+  const i = new Image();
+  i.onload = () => {
+    const c = el('canvas', { width: i.width * 8, height: i.height * 8 }), x = c.getContext('2d');
+    x.imageSmoothingEnabled = false; x.drawImage(i, 0, 0, c.width, c.height);
+    c.toBlob(b => { const a = el('a', { href: URL.createObjectURL(b), download: `pixel-${g.n}-x8.png` }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); });
+  };
+  i.src = g.img;
+}
+async function toGallery(img, n) {
+  if (img.length > 90000) return toast('الرسمة كبيرة على المعرض. جرّب مقاساً أصغر');
+  if (Object.keys(gallery).length >= 20) return toast('المعرض ممتلئ (20 رسمة). احذف رسمة أولاً');
+  await set(push(at(`gallery/${cur}`)), { by: uid, name: members[uid]?.name || 'لاعب', at: Date.now(), n, img });
+  toast('حُفظت في المعرض');
+}
+// ===== اللوحة المشتركة (32×32، الطبقة 0) =====
+// نقارن اللوحة بنسخة ما في القاعدة كل 50ms ونرسل البكسلات المتغيرة فقط في كتابة واحدة
+function startCollab(b) {
+  const id = cur, base = `collab/${id}`, shadow = new Uint32Array(1024), queue = new Map(), me = at(`${base}/cur/${uid}`), px = at(`${base}/px`), keep = () => {};
+  const flush = () => { if (!queue.size) return; const list = [...queue]; queue.clear(); b.put(list); };
+  const got = (i, v) => { shadow[i] = v; queue.set(i, v); requestAnimationFrame(flush); };
+  const offs = [
+    onChildAdded(px, s => got(+s.key, s.val()), keep), onChildChanged(px, s => got(+s.key, s.val()), keep),
+    onChildRemoved(px, s => got(+s.key, 0), keep), onValue(at(`${base}/cur`), s => b.marks(s.val() || {}), keep)
+  ];
+  // مسح الكل: طلب في القاعدة، ويُنفَّذ عندما يوافق كل المتصلين الآخرين
+  const clr = at(`${base}/clear`), others = () => Object.entries(members).filter(([u, m]) => u !== uid && m.online);
+  let asked = 0, timer;
+  const wipe = () => {
+    const up = {}, list = [];
+    for (let i = 0; i < 1024; i++) if (shadow[i]) { up[`px/${i}`] = null; list.push([i, 0]); shadow[i] = 0; }
+    b.put(list);
+    if (list.length) update(at(base), up).catch(keep);
+  };
+  const ask = () => {
+    if (!others().length) return wipe();
+    set(clr, { by: uid, name: members[uid]?.name || 'لاعب', at: Date.now() }).catch(keep);
+    toast('بانتظار موافقة الآخرين (30 ثانية)');
+    clearTimeout(timer);
+    timer = setTimeout(() => get(clr).then(s => { if (s.val()?.by === uid) { remove(clr); toast('انتهت مهلة الموافقة على المسح'); } }).catch(keep), 30000);
+  };
+  offs.push(onValue(clr, s => {
+    const r = s.val();
+    if (!r) return;
+    if (r.by !== uid) {
+      if (r.ok?.[uid] === undefined && asked !== r.at) {
+        asked = r.at;
+        set(at(`${base}/clear/ok/${uid}`), confirm(`${r.name} يطلب مسح اللوحة المشتركة كلها. موافق؟`)).catch(keep);
+      }
+      return;
+    }
+    const list = others(), no = list.find(([u]) => r.ok?.[u] === false);
+    if (no) { toast(`رفض ${no[1].name} المسح`); remove(clr); clearTimeout(timer); }
+    else if (list.every(([u]) => r.ok?.[u] === true)) { wipe(); remove(clr); clearTimeout(timer); toast('مُسحت اللوحة'); }
+  }, keep));
+  onDisconnect(me).remove().catch(keep);
+  const tick = setInterval(() => {
+    if (!b.alive()) { clearInterval(tick); offs.forEach(f => f()); remove(me).catch(keep); return; }
+    flush();
+    const now = b.px(), up = {};
+    for (let i = 0; i < 1024; i++) if (now[i] !== shadow[i]) { up[`px/${i}`] = now[i] || null; shadow[i] = now[i]; }
+    if (Object.keys(up).length) update(at(base), up).catch(keep);
+  }, 50);
+  let last = 0;
+  return { clear: ask, move: (x, y) => {
+    if (x === undefined) return remove(me).catch(keep);
+    const t = Date.now(); if (t - last < 100) return; last = t;
+    set(me, { x: Math.max(0, Math.min(31, x)), y: Math.max(0, Math.min(31, y)), name: members[uid]?.name || 'لاعب' }).catch(keep);
+  } };
 }
 async function kick(user) {
   if (!confirm('طرد هذا اللاعب؟ سيتغير كود الغرفة أيضاً')) return;
@@ -664,7 +803,7 @@ async function recode() {
   toast('تغير الكود، والرابط القديم لم يعد يعمل');
 }
 async function destroy(id, code) {
-  for (const path of [`codes/${code}`, `members/${id}`, `keys/${id}`, `banned/${id}`, `rooms/${id}`, `myrooms/${uid}/${id}`])
+  for (const path of [`codes/${code}`, `members/${id}`, `keys/${id}`, `banned/${id}`, `gallery/${id}`, `collab/${id}`, `rooms/${id}`, `myrooms/${uid}/${id}`])
     await remove(at(path));
 }
 async function home() {
@@ -696,7 +835,9 @@ $('#del').onclick = run(async () => {
   await destroy(id, code); await home();
 });
 $('#solo').onclick = () => openBoard('solo');
-$('#draw').onclick = () => openBoard(cur);
+const toGal = () => room?.pinned ? (img, n) => toGallery(img, n).catch(() => toast('تعذر الحفظ في المعرض')) : null;
+$('#draw').onclick = () => openBoard(cur, toGal());
+$('#coop').onclick = () => openBoard(`c-${cur}`, toGal(), { n: 32, start: startCollab });
 $('#back').onclick = run(async () => { stop(true); await home(); });
 $('#share').onclick = async () => {
   const url = `${location.origin}${location.pathname}#${room.code}`;
