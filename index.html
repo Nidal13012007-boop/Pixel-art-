@@ -69,6 +69,8 @@ canvas{width:40px;height:40px;image-rendering:pixelated}
 <body>
 <header><h1>ارسم بيكسل</h1><button id="mute">الصوت: يعمل</button></header>
 <main id="home">
+  <button id="demo" class="go">جرّب الرسم الآن (تجربة)</button>
+  <p id="note" class="box" hidden></p>
   <input id="nick" maxlength="20" placeholder="اسمك المستعار">
   <section class="box">
     <h2>ادخل بكود</h2>
@@ -195,7 +197,9 @@ const rgba = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)).concat(255
 
 const CSS = `
 #board{position:fixed;inset:0;z-index:5;background:var(--bg);display:flex;flex-direction:column;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);user-select:none;-webkit-user-select:none}
-#board nav{display:flex;flex-wrap:wrap;justify-content:center;gap:4px;padding:2px 4px}
+#board nav{display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding:4px 6px;margin-bottom:4px;background:var(--panel);box-shadow:0 4px #000}
+#board nav .ic{font-size:26px;min-width:44px;padding:0}
+#board nav .grow{flex:1}
 #board nav button{font-size:18px;min-height:38px;margin:2px;padding:2px 10px}
 #board button,#board select{font-size:20px;min-height:44px;margin:4px;padding:6px 12px}
 #board [aria-pressed=true]{background:var(--hi);color:var(--bg)}
@@ -221,22 +225,47 @@ const CSS = `
 #ref .view{flex:1;min-height:0;overflow:auto}
 #ref .view canvas{display:block;width:100%;height:auto;image-rendering:pixelated}
 #ref .grip{align-self:flex-end;width:28px;height:28px;background:var(--hi);touch-action:none}
-#side{position:absolute;top:0;bottom:0;left:0;z-index:7;width:min(264px,78%);display:flex;flex-direction:column;background:var(--panel);border-right:4px solid #000;transform:translateX(-100%);transition:transform .15s steps(3)}
-#side.open{transform:none}
-#side .in{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;display:flex;flex-direction:column;gap:6px;padding:6px}
-#side button,#side select{font-size:17px;min-height:40px;margin:2px;padding:4px 6px}
-#side .pair{display:flex;flex-wrap:wrap;align-items:center}
-#side .pair>*{flex:1}
-#side #tools,#side #colors,#side #pro,#side #files{max-width:none;grid-template-columns:repeat(2,1fr)}
-#side #colors{grid-template-columns:repeat(4,1fr)}
-#side #colors button{min-height:40px;padding:0}
-#side #extra{flex-wrap:wrap}
-#side #recent{flex:1 1 100%}
-#side #recent button{min-height:30px;padding:0}
-#board #tab{position:absolute;left:calc(100% + 4px);top:calc(50% - 42px);width:34px;height:84px;min-height:84px;margin:0;padding:0;background:var(--hi);color:var(--bg)}
-#tab svg{display:block;width:14px;height:22px;margin:auto}
-#side.open #tab svg{transform:scaleX(-1)}
-@media(prefers-reduced-motion:reduce){#side{transition:none}}`;
+#tools{display:flex;flex-wrap:nowrap;justify-content:center;gap:2px;width:100%;max-width:none;margin:0;padding:4px 6px;background:var(--panel);box-shadow:0 -4px #000}
+#tools button{flex:1;min-width:0;max-width:52px;min-height:48px;margin:2px;padding:4px 0;font-size:0}
+#tools button:not([data-tool]){font-size:20px;font-weight:700}
+#tools .ico{width:26px;height:26px}
+#tools [aria-pressed=true]{transform:translateY(-4px)}
+#palette{display:flex;flex-direction:column;gap:2px;padding:4px 6px;background:var(--panel)}
+#palette .strip,#palette .sub{display:flex;align-items:center;gap:6px;min-width:0}
+#palette input{width:52px;height:52px;min-height:52px;flex:none;margin:0;padding:0;border:4px solid #000;background:none}
+#colors{display:flex;overflow-x:auto;flex:1;min-width:0;max-width:none;margin:0;touch-action:pan-x;scroll-snap-type:x proximity}
+#colors button{flex:none;width:38px;height:38px;min-height:38px;margin:3px;padding:0;scroll-snap-align:start}
+#palette select{min-height:34px;font-size:16px;margin:0;padding:0 6px}
+#recent button{height:28px;min-height:28px;margin:2px}
+#hud{position:absolute;top:6px;right:6px;z-index:2;padding:0 8px;background:var(--panel);border:4px solid #000;font-size:18px;pointer-events:none}
+#stage #pro,#stage #files{position:absolute;z-index:7;left:0;right:0;bottom:0;top:auto;width:auto;max-width:none;margin:0;max-height:78%;overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding:8px 10px;background:var(--panel);border-top:4px solid #000;box-shadow:0 -8px #0007}
+#files select{grid-column:1/-1}
+#board nav,#tools,#palette,#hud{transition:opacity .12s steps(3)}
+#board.inking nav,#board.inking #tools,#board.inking #palette,#board.inking #hud{opacity:.25;pointer-events:none}
+#stage #mini{top:6px;left:6px;border:4px solid #000}
+.sh{display:flex;align-items:center;justify-content:space-between}
+.sh b{font-size:26px;color:var(--hi)}
+.grp h3{font-size:17px;font-weight:400;color:#94b0c2;margin:0 4px 2px}
+.g2{display:grid;grid-template-columns:repeat(2,1fr)}
+.g2 select{grid-column:1/-1}
+#pro>.bad{min-height:48px}
+#palette .sub>button{font-size:20px;min-height:34px;margin:0;padding:0 12px}
+#tools button{max-width:56px}
+@media(orientation:landscape){
+#board{display:grid;grid-template-columns:auto 1fr auto;grid-template-rows:auto auto 1fr}
+#board>nav,#board>:not(nav):not(#stage):not(#tools):not(#palette):not(style){grid-column:1/-1}
+#board>#stage{grid-column:2;grid-row:3;min-width:0}
+#board>#tools{grid-column:1;grid-row:3;flex-direction:column;width:auto;overflow-y:auto;padding:6px 4px;box-shadow:-4px 0 #000}
+#tools button{flex:none;width:52px}
+#tools [aria-pressed=true]{transform:translateX(-4px)}
+#board>#palette{grid-column:3;grid-row:3;width:164px;overflow-y:auto;box-shadow:4px 0 #000}
+#palette .strip{flex-direction:column;align-items:stretch}
+#palette input{width:100%}
+#colors{display:grid;grid-template-columns:repeat(4,1fr);overflow:visible}
+#colors button{width:auto}
+#palette .sub{flex-wrap:wrap}
+}
+@media(prefers-reduced-motion:reduce){#board *{transition:none!important}}`;
 
 let root, onKey;
 function closeBoard() {
@@ -251,7 +280,7 @@ function openBoard(key, toGallery, collab, duel) {
   const h = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
   const btn = (textContent, onclick) => h('button', { textContent, onclick });
   const press = (b, on) => b.setAttribute('aria-pressed', on);
-  const cv = h('canvas'), over = h('canvas'), mini = h('canvas', { id: 'mini' });
+  const cv = h('canvas'), over = h('canvas'), mini = h('canvas', { id: 'mini' }), hud = h('span', { id: 'hud' });
   const layers = [0, 1, 2].map(() => h('canvas'));
   const ctx = layers.map(c => { c.dataset.layer = ''; return c.getContext('2d', { willReadFrequently: true }); });
   const small = mini.getContext('2d', { willReadFrequently: true });
@@ -446,9 +475,9 @@ function openBoard(key, toGallery, collab, duel) {
     const d = ICONS[t].map((r, y) => [...Array(7)].map((_, x) => r & (64 >> x) ? `M${x} ${y}h1v1h-1z` : '').join('')).join('');
     b.insertAdjacentHTML('afterbegin', `<svg class="ico" viewBox="0 0 7 7" fill="currentColor" shape-rendering="crispEdges"><path d="${d}"/></svg>`);
     return b; });
-  const pick = t => { if (t === 'picker' && tool !== 'picker') prev = tool; tool = t; if (t !== 'select') unselect(); toolButtons.forEach(b => press(b, b.dataset.tool === t)); };
-  const setBrush = v => { brush = v; thick.textContent = `السُمك ${v}`; };
-  const thick = btn('السُمك 1', () => setBrush(brush % 4 + 1));
+  const pick = t => { if (t === 'picker' && tool !== 'picker') prev = tool; tool = t; if (t !== 'select') unselect(); toolButtons.forEach(b => press(b, b.dataset.tool === t)); hud.textContent = NAMES[t]; };
+  const setBrush = v => { brush = v; thick.textContent = `×${v}`; thick.setAttribute('aria-label', `السُمك ${v}`); };
+  const thick = btn('×1', () => setBrush(brush % 4 + 1)); thick.setAttribute('aria-label', 'السُمك 1');
   const wipe = btn('مسح', () => {
     if (stroke) return;
     if (collab) return hook?.clear();
@@ -588,26 +617,31 @@ function openBoard(key, toGallery, collab, duel) {
       openRef(await (await fetch(data)).blob());
     })] : []));
 
-  // ===== لوح الأدوات الجانبي: يظهر عند الضغط على السهم فقط =====
+  // ===== واجهة الرسم: شريط علوي + لوحات مقسّمة + أدوات وألوان في ثلاثة صفوف =====
   const moreBtn = btn('المزيد', () => { files.hidden = true; pro.hidden = !pro.hidden; });
   const fileBtn = btn('ملف', () => { pro.hidden = true; files.hidden = !files.hidden; });
-  const tab = h('button', { id: 'tab', type: 'button' });
-  tab.setAttribute('aria-label', 'أدوات الرسم'); tab.setAttribute('aria-controls', 'side'); tab.setAttribute('aria-expanded', 'false');
-  tab.insertAdjacentHTML('afterbegin', `<svg viewBox="0 0 7 11" fill="currentColor" shape-rendering="crispEdges"><path d="${Array.from({ length: 11 }, (_, y) => `M${5 - Math.abs(y - 5)} ${y}h2v1h-2z`).join('')}"/></svg>`);
-  const side = h('aside', { id: 'side' },
-    h('div', { className: 'in' }, h('div', { id: 'tools' }, ...toolButtons, wipe), h('div', { className: 'pair' }, thick, sizes),
-      h('div', { id: 'extra' }, palettes, input, recentBox), colors, h('div', { className: 'pair' }, moreBtn, fileBtn), pro, files), tab);
-  const openSide = on => { side.classList.toggle('open', on); tab.setAttribute('aria-expanded', on); };
-  tab.onclick = () => openSide(!side.classList.contains('open'));
-  ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'wheel'].forEach(t => side.addEventListener(t, e => e.stopPropagation()));
+  const ic = (txt, label, fn) => { const x = btn(txt, fn); x.className = 'ic'; x.setAttribute('aria-label', label); return x; };
+  const grp = (title, ...kids) => h('section', { className: 'grp' }, h('h3', { textContent: title }), h('div', { className: 'g2' }, ...kids));
+  const sheet = (el, title, parts) => el.replaceChildren(h('div', { className: 'sh' }, h('b', { textContent: title }), btn('✕', () => { el.hidden = true; })), ...parts);
+  wipe.className = 'bad';
+  const [lay, eyeB, symB, pure, dith, copyB, flipX, flipY, rot, gridB] = [...pro.children];
+  sheet(pro, 'أدوات متقدمة', [grp('الطبقات', lay, eyeB), grp('الرسم', symB, pure, dith), grp('التحديد والتحويل', copyB, flipX, flipY, rot), grp('العرض', gridB), wipe]);
+  const fk = [...files.children];
+  sheet(files, 'الملف والتصدير', [grp('مقاس اللوحة', sizes), grp('تصدير صورة', ...fk.filter(x => /PNG|مقارنة/.test(x.textContent))),
+    grp('المشروع والمعرض', ...fk.filter(x => !/PNG|مقارنة|مرجع/.test(x.textContent))), grp('صورة مرجعية', ...fk.filter(x => /مرجع/.test(x.textContent)))]);
+  [pro, files].forEach(el => ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'wheel'].forEach(t => el.addEventListener(t, e => e.stopPropagation())));
   stage.addEventListener('pointerdown', e => {
-    if (!side.classList.contains('open') || side.contains(e.target)) return;
-    e.stopPropagation(); openSide(false);
+    if (pro.hidden && files.hidden) return root.classList.add('inking');
+    if (pro.contains(e.target) || files.contains(e.target)) return;
+    e.stopPropagation(); pro.hidden = files.hidden = true;
   }, true);
-  stage.append(side);
+  ['pointerup', 'pointercancel'].forEach(t => stage.addEventListener(t, () => root.classList.remove('inking')));
+  stage.append(hud, pro, files);
   root = h('div', { id: 'board' }, h('style', { textContent: CSS }),
-    h('nav', {}, btn('رجوع', closeBoard), btn('تراجع', () => step(undo, redo)), btn('إعادة', () => step(redo, undo))),
-    ...(collab ? [who] : []), stage);
+    h('nav', {}, btn('رجوع', closeBoard), ic('↶', 'تراجع', () => step(undo, redo)), ic('↷', 'إعادة', () => step(redo, undo)), h('i', { className: 'grow' }), moreBtn, fileBtn),
+    ...(collab ? [who] : []), stage,
+    h('div', { id: 'tools' }, ...toolButtons),
+    h('div', { id: 'palette' }, h('div', { className: 'strip' }, input, colors), h('div', { className: 'sub' }, thick, palettes, recentBox)));
   if (cur) root.querySelector('nav').append(h('button', { className: 'chatbtn', textContent: 'الشات' }));
   onKey = e => {
     if (e.target.closest?.('input')) return;
@@ -715,14 +749,22 @@ function beep(...notes) {
 document.addEventListener('click', e => { if (e.target.closest('button')) beep(520); });
 
 
-import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
-import { getAuth, onAuthStateChanged, signInAnonymously, GoogleAuthProvider, linkWithPopup, signInWithCredential } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
-import { getDatabase, ref, get, set, update, remove, push, onValue, onDisconnect, onChildAdded, onChildChanged, onChildRemoved, serverTimestamp, query, limitToLast } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js';
+let uid, cur, room, members = {}, gallery = {}, subs = [], started = false, presence = null;
+// ===== وضع التجربة: يعمل الرسم كاملاً حتى بدون اتصال بـ Firebase =====
+$('#demo').onclick = () => openBoard('demo');
+const FB = 'https://www.gstatic.com/firebasejs/10.12.2/firebase-';
+const fb = await Promise.all(['app', 'auth', 'database'].map(m => import(`${FB}${m}.js`))).then(mods => Object.assign({}, ...mods), () => null);
+if (!fb) {
+  $('#home').querySelectorAll(':scope > .box:not(#note), #nick, #solo, #google').forEach(e => e.hidden = true);
+  $('#note').hidden = false;
+  $('#note').textContent = 'وضع التجربة: الرسم يعمل كاملاً هنا. أما الغرف والتحدي والشات فتحتاج اتصالاً بـ Firebase وتعمل بعد الرفع على جيت هب.';
+  await new Promise(() => {});
+}
+const { initializeApp, getAuth, onAuthStateChanged, signInAnonymously, GoogleAuthProvider, linkWithPopup, signInWithCredential, getDatabase, ref, get, set, update, remove, push, onValue, onDisconnect, onChildAdded, onChildChanged, onChildRemoved, serverTimestamp, query, limitToLast } = fb;
 
 if (config.apiKey.startsWith('PUT_')) { toast('أضف مفاتيح Firebase في أعلى السكربت داخل index.html'); throw new Error('config'); }
 const app = initializeApp(config), auth = getAuth(app), db = getDatabase(app);
 const at = path => ref(db, path);
-let uid, cur, room, members = {}, gallery = {}, subs = [], started = false, presence = null;
 
 const newCode = () => [...crypto.getRandomValues(new Uint32Array(6))]
   .map(n => 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[n % 31]).join('');
