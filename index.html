@@ -121,6 +121,11 @@ function fill(data, n, x, y, rgba) {
   }
   return true;
 }
+// قلب وتدوير: from تعطي موضع المصدر لكل بكسل
+function remap(src, dst, n, from) {
+  const a = new Uint32Array(src.buffer), b = new Uint32Array(dst.buffer);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const [i, j] = from(x, y); b[y * n + x] = a[j * n + i]; }
+}
 
 // ===== لوحة الرسم =====
 
@@ -130,7 +135,7 @@ const PALETTES = {
   'Game Boy': ['#0f380f','#306230','#8bac0f','#9bbc0f'],
   'رمادي': ['#000000','#242424','#494949','#6d6d6d','#929292','#b6b6b6','#dbdbdb','#ffffff']
 };
-const NAMES = { pen: 'قلم', eraser: 'ممحاة', fill: 'دلو', picker: 'قطارة', line: 'خط', rect: 'مستطيل', circle: 'دائرة' };
+const NAMES = { pen: 'قلم', eraser: 'ممحاة', fill: 'دلو', picker: 'قطارة', line: 'خط', rect: 'مستطيل', circle: 'دائرة', select: 'تحديد' };
 const KEYS = { KeyP: 'pen', KeyE: 'eraser', KeyF: 'fill', KeyI: 'picker', KeyL: 'line', KeyR: 'rect', KeyC: 'circle' };
 const SHAPES = { line, rect, circle: ellipse };
 const rgba = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)).concat(255);
@@ -140,17 +145,28 @@ const CSS = `
 #board nav{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;padding:4px 0}
 #board button,#board select{font-size:20px;min-height:44px;margin:4px;padding:6px 12px}
 #board [aria-pressed=true]{background:var(--hi);color:var(--bg)}
-#stage{flex:1;min-height:0;overflow:hidden;display:grid;place-items:center;touch-action:none;container-type:size}
-#stage canvas{width:96cqmin;height:96cqmin;image-rendering:pixelated}
+#stage{flex:1;min-height:0;overflow:hidden;display:grid;place-items:center;touch-action:none;container-type:size;position:relative}
+#stage canvas{width:96cqmin;height:96cqmin;image-rendering:pixelated;grid-area:1/1}
+#stage #mini{position:absolute;top:4px;left:4px;width:64px;height:64px;background:#fff;pointer-events:none}
+#pro,#files{display:grid;grid-template-columns:repeat(3,1fr);width:100%;max-width:460px;margin:auto}
 #colors{display:grid;grid-template-columns:repeat(8,1fr);width:100%;max-width:460px;margin:auto}
 #board [data-color][aria-pressed=true]{outline:3px solid #fff;outline-offset:-6px}
 #tools,#extra{width:100%;max-width:460px;margin:auto}
-#tools{display:grid;grid-template-columns:repeat(4,1fr)}
+#tools{display:grid;grid-template-columns:repeat(5,1fr)}
 #extra{display:flex;align-items:center}
 #extra input{width:48px;height:40px;padding:4px;flex:none}
 #recent{display:flex;flex:1;min-width:0}
 #recent button{flex:1;min-width:0;max-width:34px;padding:0;margin:4px 3px}
-#colors button{min-height:34px;padding:0}`;
+#colors button{min-height:34px;padding:0}
+#ref{position:fixed;top:70px;left:8px;width:220px;height:300px;z-index:6;display:flex;flex-direction:column;background:var(--panel);border:4px solid #000;direction:ltr}
+#ref.min{height:auto!important}
+#ref.min>:not(.bar){display:none}
+#ref .bar{display:flex;flex-wrap:wrap;justify-content:center;touch-action:none;cursor:move}
+#ref button{min-height:32px;font-size:16px;margin:3px;padding:2px 6px}
+#ref input{min-height:24px;padding:0;margin:4px}
+#ref .view{flex:1;min-height:0;overflow:auto}
+#ref .view canvas{display:block;width:100%;height:auto;image-rendering:pixelated}
+#ref .grip{align-self:flex-end;width:28px;height:28px;background:var(--hi);touch-action:none}`;
 
 let root, onKey;
 function closeBoard() {
@@ -165,8 +181,12 @@ function openBoard(key) {
   const h = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
   const btn = (textContent, onclick) => h('button', { textContent, onclick });
   const press = (b, on) => b.setAttribute('aria-pressed', on);
-  const cv = h('canvas'), g = cv.getContext('2d', { willReadFrequently: true });
-  const stage = h('div', { id: 'stage' }, cv);
+  const cv = h('canvas'), over = h('canvas'), mini = h('canvas', { id: 'mini' });
+  const layers = [0, 1, 2].map(() => h('canvas'));
+  const ctx = layers.map(c => { c.dataset.layer = ''; return c.getContext('2d', { willReadFrequently: true }); });
+  const small = mini.getContext('2d', { willReadFrequently: true });
+  const stage = h('div', { id: 'stage' }, cv, ...layers, over, mini);
+  let L = 0, g = ctx[0], sym = 0, perfect = false, dither = false, copy = false, noGrid = false, sel = null, ref = null;
   const pts = new Map();
   let n, tool = 'pen', color = PALETTES['Sweetie 16'][0], brush = 1, undo = [], redo = [], view, stroke = null, pinch = null;
 
@@ -174,26 +194,92 @@ function openBoard(key) {
     get: k => { try { return localStorage.getItem(k); } catch { return null; } },
     set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* التخزين ممتلئ أو محظور */ } }
   };
-  const save = () => { store.set(`px:${key}:${n}`, cv.toDataURL()); store.set(`px:${key}:size`, n); };
-  const paint = () => cv.style.transform = `translate(${view.x}px,${view.y}px) scale(${view.s})`;
+  const slot = l => `px:${key}:${n}` + (l ? `:${l}` : '');
+  const save = (l = L) => { store.set(slot(l), layers[l].toDataURL()); store.set(`px:${key}:size`, n); };
+  const paint = () => [cv, ...layers, over].forEach(c => c.style.transform = `translate(${view.x}px,${view.y}px) scale(${view.s})`);
   const zoom = s => Math.min(16, Math.max(.5, s));
   const shot = () => g.getImageData(0, 0, n, n);
 
+  const grid = () => cv.style.background = noGrid ? '#fff' : `conic-gradient(#fff 25%,#dde 0 50%,#fff 0 75%,#dde 0) 0 0/${200 / n}% ${200 / n}%`;
+  const mark = r => {
+    const o = over.getContext('2d'); o.clearRect(0, 0, n, n);
+    if (r) { o.fillStyle = 'rgba(65,166,246,.4)'; o.fillRect(r.x, r.y, r.w, r.h); }
+  };
+  const unselect = () => { sel = null; mark(null); };
+  const draw = () => { small.clearRect(0, 0, n, n); layers.forEach(c => { if (c.style.visibility !== 'hidden') small.drawImage(c, 0, 0); }); };
+  const seen = () => small.getImageData(0, 0, n, n);
   function load(size) {
-    n = size; cv.width = cv.height = n; undo = []; redo = []; view = { x: 0, y: 0, s: 1 }; paint();
-    cv.style.background = `conic-gradient(#fff 25%,#dde 0 50%,#fff 0 75%,#dde 0) 0 0/${200 / n}% ${200 / n}%`;
-    const data = store.get(`px:${key}:${n}`);
-    if (data) { const img = new Image(); img.onload = () => { if (n === size) g.drawImage(img, 0, 0); }; img.src = data; }
+    n = size; undo = []; redo = []; view = { x: 0, y: 0, s: 1 };
+    [cv, ...layers, over, mini].forEach(c => c.width = c.height = n);
+    unselect(); paint(); grid();
+    ctx.forEach((c, l) => {
+      const data = store.get(slot(l));
+      if (data) { const img = new Image(); img.onload = () => { if (n === size) c.drawImage(img, 0, 0); }; img.src = data; }
+    });
     store.set(`px:${key}:size`, n);
+    ref?.trace();
   }
   function step(from, to) {
     if (stroke || !from.length) return;
-    to.push(shot()); g.putImageData(from.pop(), 0, 0); save();
+    const { l, img } = from.pop();
+    to.push({ l, img: ctx[l].getImageData(0, 0, n, n) });
+    ctx[l].putImageData(img, 0, 0); unselect(); save(l);
   }
+  // مواضع البكسل ونسخه المتماثلة
+  const spots = (x, y, size = 1) => {
+    const r = [[x, y]];
+    if (sym & 1) r.push([n - size - x, y]);
+    if (sym & 2) r.push([x, n - size - y]);
+    if (sym === 3) r.push([n - size - x, n - size - y]);
+    return r;
+  };
   const stamp = (x, y) => {
     const o = brush >> 1;
-    if (tool !== 'eraser') { g.fillStyle = color; g.fillRect(x - o, y - o, brush, brush); }
-    else g.clearRect(x - o, y - o, brush, brush);
+    g.fillStyle = color;
+    for (const [left, top] of spots(x - o, y - o, brush))
+      for (let i = left; i < left + brush; i++) for (let j = top; j < top + brush; j++) {
+        if (tool === 'eraser') g.clearRect(i, j, 1, 1);
+        else if (!dither || !((i + j) & 1)) g.fillRect(i, j, 1, 1);
+      }
+  };
+  // pixel-perfect: يحذف بكسل الزاوية الزائد من الخط الرفيع
+  const dot = (x, y) => {
+    const p = stroke.path, last = p.at(-1);
+    if (last && last[0] === x && last[1] === y) return;
+    stamp(x, y);
+    if (!perfect || tool !== 'pen' || brush > 1) return;
+    p.push([x, y]);
+    const [a, b, c] = p.slice(-3);
+    if (!c || Math.abs(a[0] - c[0]) !== 1 || Math.abs(a[1] - c[1]) !== 1 || !(b[0] === a[0] || b[1] === a[1]) || !(b[0] === c[0] || b[1] === c[1])) return;
+    if (!p.slice(0, -2).some(q => q[0] === b[0] && q[1] === b[1]))
+      spots(b[0], b[1]).forEach(([i, j]) => g.putImageData(stroke.before, 0, 0, i, j, 1, 1));
+    p.splice(-2, 1);
+  };
+  // التحديد: سحب جديد يحدد، والسحب من داخله ينقل أو ينسخ
+  const startSelect = (x, y) => {
+    if (!sel || x < sel.x || y < sel.y || x >= sel.x + sel.w || y >= sel.y + sel.h) return unselect();
+    const piece = h('canvas', { width: sel.w, height: sel.h });
+    piece.getContext('2d').putImageData(g.getImageData(sel.x, sel.y, sel.w, sel.h), 0, 0);
+    if (!copy) g.clearRect(sel.x, sel.y, sel.w, sel.h);
+    stroke.piece = piece; stroke.base = shot();
+    g.drawImage(piece, sel.x, sel.y);
+  };
+  const dragSelect = (x, y) => {
+    if (stroke.piece) {
+      stroke.to = { ...sel, x: sel.x + x - stroke.x0, y: sel.y + y - stroke.y0 };
+      g.putImageData(stroke.base, 0, 0); g.drawImage(stroke.piece, stroke.to.x, stroke.to.y);
+    } else {
+      const clamp = v => Math.max(0, Math.min(n - 1, v));
+      const ax = clamp(stroke.x0), ay = clamp(stroke.y0), bx = clamp(x), by = clamp(y);
+      stroke.to = { x: Math.min(ax, bx), y: Math.min(ay, by), w: Math.abs(ax - bx) + 1, h: Math.abs(ay - by) + 1 };
+    }
+    mark(stroke.to);
+  };
+  const turn = from => {
+    if (stroke) return;
+    const before = shot(), out = g.createImageData(n, n);
+    remap(before.data, out.data, n, from);
+    g.putImageData(out, 0, 0); unselect(); push(before);
   };
   const cell = e => { const r = cv.getBoundingClientRect(); return [Math.floor((e.clientX - r.left) * n / r.width), Math.floor((e.clientY - r.top) * n / r.height)]; };
   const two = () => {
@@ -209,7 +295,7 @@ function openBoard(key) {
     setColor('#' + [d[i], d[i + 1], d[i + 2]].map(v => v.toString(16).padStart(2, '0')).join(''));
     return true;
   };
-  const push = before => { undo.push(before); if (undo.length > 50) undo.shift(); redo = []; save(); };
+  const push = before => { undo.push({ l: L, img: before }); if (undo.length > 50) undo.shift(); redo = []; save(); };
 
   stage.onpointerdown = e => {
     clearTimeout(timer);
@@ -217,17 +303,19 @@ function openBoard(key) {
     pts.set(e.pointerId, [e.clientX, e.clientY]);
     if (pts.size === 1) {
       const [x, y] = cell(e), before = shot();
-      stroke = { id: e.pointerId, before, x, y, x0: x, y0: y, at: [e.clientX, e.clientY] };
-      if (tool === 'picker') sample(before, x, y);
+      stroke = { id: e.pointerId, before, x, y, x0: x, y0: y, at: [e.clientX, e.clientY], path: [] };
+      draw(); stroke.under = seen();
+      if (tool === 'picker') sample(stroke.under, x, y);
       else if (tool === 'fill') { const img = shot(); if (fill(img.data, n, x, y, rgba(color))) g.putImageData(img, 0, 0); }
-      else stamp(x, y);
+      else if (tool === 'select') startSelect(x, y);
+      else dot(x, y);
       // ضغطة مطولة باللمس أو القلم = قطارة
       if (e.pointerType !== 'mouse') timer = setTimeout(() => {
-        if (stroke && sample(stroke.before, x, y)) { g.putImageData(stroke.before, 0, 0); stroke = null; navigator.vibrate?.(30); }
+        if (stroke && sample(stroke.under, x, y)) { g.putImageData(stroke.before, 0, 0); stroke = null; navigator.vibrate?.(30); }
       }, 450);
     } else if (pts.size === 2) {
       // الإصبع الثاني يلغي الخط ويبدأ التكبير
-      if (stroke) { g.putImageData(stroke.before, 0, 0); stroke = null; }
+      if (stroke) { g.putImageData(stroke.before, 0, 0); stroke = null; mark(sel); }
       pinch = { ...two(), v: { ...view } };
     }
   };
@@ -243,12 +331,13 @@ function openBoard(key) {
     const [cx, cy] = cell(e);
     if (cx !== stroke.x0 || cy !== stroke.y0 || Math.hypot(e.clientX - stroke.at[0], e.clientY - stroke.at[1]) > 8) clearTimeout(timer);
     if (tool === 'fill') return;
-    if (tool === 'picker') return void sample(stroke.before, cx, cy);
+    if (tool === 'picker') return void sample(stroke.under, cx, cy);
+    if (tool === 'select') return dragSelect(cx, cy);
     if (SHAPES[tool]) { g.putImageData(stroke.before, 0, 0); return void SHAPES[tool](stroke.x0, stroke.y0, cx, cy, stamp); }
     const list = e.getCoalescedEvents?.();
     for (const c of list?.length ? list : [e]) {
       const [x, y] = cell(c);
-      line(stroke.x, stroke.y, x, y, stamp);
+      line(stroke.x, stroke.y, x, y, dot);
       stroke.x = x; stroke.y = y;
     }
   };
@@ -257,11 +346,12 @@ function openBoard(key) {
     pts.delete(e.pointerId);
     if (pts.size < 2) pinch = null;
     if (stroke?.id !== e.pointerId) return;
-    const { before } = stroke; stroke = null;
+    const { before, to, piece } = stroke; stroke = null;
+    if (tool === 'select') { sel = to || (piece ? sel : null); mark(sel); }
     if (tool === 'picker') return pick(prev);
     if (!shot().data.some((v, i) => v !== before.data[i])) return;
     push(before);
-    if (tool !== 'eraser') {
+    if (tool !== 'eraser' && tool !== 'select') {
       recent = [color, ...recent.filter(c => c !== color)].slice(0, 8);
       store.set('px:recent', JSON.stringify(recent));
       showRecent();
@@ -270,7 +360,7 @@ function openBoard(key) {
   stage.onwheel = e => { e.preventDefault(); view.s = zoom(view.s * (e.deltaY < 0 ? 1.2 : 1 / 1.2)); paint(); };
 
   const toolButtons = Object.entries(NAMES).map(([t, name]) => { const b = btn(name, () => pick(t)); b.dataset.tool = t; return b; });
-  const pick = t => { if (t === 'picker' && tool !== 'picker') prev = tool; tool = t; toolButtons.forEach(b => press(b, b.dataset.tool === t)); };
+  const pick = t => { if (t === 'picker' && tool !== 'picker') prev = tool; tool = t; if (t !== 'select') unselect(); toolButtons.forEach(b => press(b, b.dataset.tool === t)); };
   const setBrush = v => { brush = v; thick.textContent = `السُمك ${v}`; };
   const thick = btn('السُمك 1', () => setBrush(brush % 4 + 1));
   const wipe = btn('مسح', () => {
@@ -301,10 +391,110 @@ function openBoard(key) {
   palettes.value = PALETTES[store.get('px:palette')] ? store.get('px:palette') : 'Sweetie 16';
   showPalette(); showRecent();
 
+  const download = (blob, name) => {
+    const a = h('a', { href: URL.createObjectURL(blob), download: name });
+    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+  const choose = (accept, fn) => { const i = h('input', { type: 'file', accept }); i.onchange = () => i.files[0] && fn(i.files[0]); i.click(); };
+  const png = k => {
+    draw();
+    const c = h('canvas', { width: n * k, height: n * k }), x = c.getContext('2d');
+    x.imageSmoothingEnabled = false; x.drawImage(mini, 0, 0, n * k, n * k);
+    c.toBlob(b => download(b, `pixel-${n}-x${k}.png`));
+  };
+  const saveProject = () => download(new Blob([JSON.stringify({ app: 'pixel-draw', n, layers: layers.map(c => c.toDataURL()) })], { type: 'application/json' }), `pixel-${n}.json`);
+  const withProject = fn => choose('.json,application/json', async file => {
+    try {
+      const p = JSON.parse(await file.text());
+      if (![16, 32, 48, 64, 128].includes(p.n) || p.layers.length !== 3 || !p.layers.every(d => d.startsWith('data:image/png'))) throw new Error('bad');
+      await fn(p);
+    } catch { alert('ملف مشروع غير صالح'); }
+  });
+  const openProject = () => withProject(p => {
+    if (!confirm(`سيحل الملف محل رسمك بمقاس ${p.n}. متابعة؟`)) return;
+    n = p.n; p.layers.forEach((d, l) => store.set(slot(l), d)); sizes.value = n; load(n);
+  });
+  const compare = () => withProject(async p => {
+    const other = await Promise.all(p.layers.map(d => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = d; })));
+    const c = h('canvas', { width: 1040, height: 512 }), x = c.getContext('2d');
+    x.imageSmoothingEnabled = false; x.fillStyle = '#1a1c2c'; x.fillRect(0, 0, 1040, 512);
+    x.fillStyle = '#fff'; x.fillRect(0, 0, 512, 512); x.fillRect(528, 0, 512, 512);
+    draw(); x.drawImage(mini, 0, 0, 512, 512);
+    other.forEach(i => x.drawImage(i, 528, 0, 512, 512));
+    c.toBlob(b => download(b, 'compare.png'));
+  });
+  const drag = (handle, fn) => {
+    handle.onpointerdown = e => {
+      if (e.target.closest('button')) return;
+      handle.setPointerCapture(e.pointerId);
+      let x = e.clientX, y = e.clientY;
+      handle.onpointermove = m => { fn(m.clientX - x, m.clientY - y); x = m.clientX; y = m.clientY; };
+      handle.onpointerup = handle.onpointercancel = () => handle.onpointermove = null;
+    };
+  };
+  // الصورة المرجعية تبقى في الجهاز ولا تُرفع
+  const openRef = file => {
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onerror = () => { URL.revokeObjectURL(url); alert('تعذر فتح الصورة'); };
+    img.onload = () => {
+      URL.revokeObjectURL(url); ref?.close();
+      let zoomed = 1, picking = false, pixels = false, tracing = false, alpha = 1;
+      const view = h('canvas'), x = view.getContext('2d', { willReadFrequently: true });
+      const fit = (ctx2, size) => { const k = size / Math.max(img.width, img.height), w = img.width * k, t = img.height * k; ctx2.drawImage(img, (size - w) / 2, (size - t) / 2, w, t); };
+      const show = () => {
+        if (pixels) { view.width = view.height = n; fit(x, n); }
+        else { const k = Math.min(1, 1024 / Math.max(img.width, img.height)); view.width = img.width * k; view.height = img.height * k; x.drawImage(img, 0, 0, view.width, view.height); }
+        view.style.opacity = alpha;
+      };
+      const trace = () => {
+        if (pixels) show();
+        cv.width = cv.height = tracing ? 512 : n;
+        if (tracing) { const c = cv.getContext('2d'); c.globalAlpha = alpha; fit(c, 512); }
+      };
+      const flip = (label, fn) => { const b = btn(label, () => press(b, fn())); press(b, false); return b; };
+      const zoomBy = k => { zoomed = Math.min(8, Math.max(1, zoomed * k)); view.style.width = `${zoomed * 100}%`; };
+      const slider = h('input', { type: 'range', min: .1, max: 1, step: .1, value: 1, ariaLabel: 'الشفافية' });
+      slider.oninput = () => { alpha = +slider.value; view.style.opacity = alpha; trace(); };
+      const close = () => { tracing = false; trace(); box.remove(); ref = null; };
+      const bar = h('div', { className: 'bar' }, btn('✕', close), btn('تصغير', () => box.classList.toggle('min')),
+        btn('+', () => zoomBy(1.5)), btn('−', () => zoomBy(1 / 1.5)), flip('قطارة', () => picking = !picking),
+        flip('مبكسلة', () => { pixels = !pixels; show(); return pixels; }), flip('تتبع', () => { tracing = !tracing; trace(); return tracing; }));
+      const grip = h('div', { className: 'grip' });
+      const box = h('div', { id: 'ref' }, bar, slider, h('div', { className: 'view' }, view), grip);
+      view.onclick = e => {
+        if (!picking) return;
+        const r = view.getBoundingClientRect(), d = x.getImageData((e.clientX - r.left) * view.width / r.width, (e.clientY - r.top) * view.height / r.height, 1, 1).data;
+        if (d[3]) setColor('#' + [d[0], d[1], d[2]].map(v => v.toString(16).padStart(2, '0')).join(''));
+      };
+      drag(bar, (dx, dy) => {
+        box.style.left = `${Math.min(innerWidth - 60, Math.max(0, box.offsetLeft + dx))}px`;
+        box.style.top = `${Math.min(innerHeight - 60, Math.max(0, box.offsetTop + dy))}px`;
+      });
+      drag(grip, (dx, dy) => { box.style.width = `${Math.max(160, box.offsetWidth + dx)}px`; box.style.height = `${Math.max(180, box.offsetHeight + dy)}px`; });
+      root.append(box); show(); ref = { trace, close };
+    };
+    img.src = url;
+  };
+
+  const toggle = (label, fn) => { const b = btn(label, () => press(b, fn())); press(b, false); return b; };
+  const eye = toggle('إخفاء الطبقة', () => { const c = layers[L], hide = c.style.visibility !== 'hidden'; c.style.visibility = hide ? 'hidden' : ''; return hide; });
+  const layerButton = btn('طبقة 1', () => {
+    L = (L + 1) % 3; g = ctx[L]; layerButton.textContent = `طبقة ${L + 1}`;
+    press(eye, layers[L].style.visibility === 'hidden'); unselect();
+  });
+  const symButton = btn('تماثل: لا', () => { sym = (sym + 1) % 4; symButton.textContent = `تماثل: ${['لا', '↔', '↕', '✚'][sym]}`; });
+  const pro = h('div', { id: 'pro', hidden: true }, layerButton, eye, symButton,
+    toggle('خط نقي', () => perfect = !perfect), toggle('تنقيط', () => dither = !dither), toggle('نسخ التحديد', () => copy = !copy),
+    btn('قلب ↔', () => turn((x, y) => [n - 1 - x, y])), btn('قلب ↕', () => turn((x, y) => [x, n - 1 - y])), btn('تدوير', () => turn((x, y) => [y, n - 1 - x])),
+    toggle('إخفاء الشبكة', () => { noGrid = !noGrid; grid(); return noGrid; }));
+
+  const files = h('div', { id: 'files', hidden: true }, btn('PNG ×8', () => png(8)), btn('PNG ×16', () => png(16)), btn('صورة مقارنة', compare),
+    btn('حفظ مشروع', saveProject), btn('فتح مشروع', openProject), btn('صورة مرجعية', () => choose('image/*', openRef)));
+
   root = h('div', { id: 'board' }, h('style', { textContent: CSS }),
     h('nav', {}, btn('رجوع', closeBoard), btn('تراجع', () => step(undo, redo)), btn('إعادة', () => step(redo, undo)), sizes),
-    stage, h('div', { id: 'tools' }, ...toolButtons, wipe), h('div', { id: 'extra' }, palettes, input, recentBox), colors);
-  root.querySelector('nav').append(thick);
+    stage, pro, files, h('div', { id: 'tools' }, ...toolButtons, wipe), h('div', { id: 'extra' }, palettes, input, recentBox), colors);
+  root.querySelector('nav').append(thick, btn('المزيد', () => { files.hidden = true; pro.hidden = !pro.hidden; }), btn('ملف', () => { pro.hidden = true; files.hidden = !files.hidden; }));
   onKey = e => {
     if (e.ctrlKey || e.metaKey) {
       if (e.code !== 'KeyZ' && e.code !== 'KeyY') return;
@@ -322,6 +512,8 @@ function openBoard(key) {
   const last = +store.get(`px:${key}:size`) || 32;
   sizes.value = last;
   load(last);
+  const tick = () => { if (!mini.isConnected) return; draw(); requestAnimationFrame(tick); };
+  tick();
 }
 
 // ===== الموقع والغرف =====
