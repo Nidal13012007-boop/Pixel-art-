@@ -653,7 +653,7 @@ function openBoard(key, toGallery, collab, duel) {
     btn('قلب ↔', () => turn((x, y) => [n - 1 - x, y])), btn('قلب ↕', () => turn((x, y) => [x, n - 1 - y])), btn('تدوير', () => turn((x, y) => [y, n - 1 - x])),
     toggle('إخفاء الشبكة', () => { noGrid = !noGrid; grid(); return noGrid; }));
 
-  const files = h('div', { id: 'files', hidden: true }, btn('PNG ×8', () => png(8)), btn('PNG ×16', () => png(16)), btn('GIF متحرك', gif), btn('صورة مقارنة', compare), ...(toGallery ? [btn('حفظ بالمعرض', () => toGallery(snap(), n))] : []),
+  const files = h('div', { id: 'files', hidden: true }, btn('PNG ×8', () => png(8)), btn('PNG ×16', () => png(16)), btn('GIF متحرك', () => gif()), btn('صورة مقارنة', compare), ...(toGallery ? [btn('حفظ بالمعرض', () => toGallery(snap(), n))] : []),
     btn('حفظ مشروع', saveProject), btn('فتح مشروع', openProject), btn('صورة مرجعية', () => choose('image/*', openRef)), ...(cur ? [btn('مرجع الغرفة', async () => {
       const data = (await get(at(`shared/${cur}`))).val()?.img;
       if (!data) return toast('لم يشارك أحد صورة بعد');
