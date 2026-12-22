@@ -95,11 +95,16 @@ dialog button{width:100%;margin:0}
 #cards{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 #cards button{margin:0;display:flex;flex-direction:column;align-items:center;gap:6px;padding:14px 8px;border-radius:24px;line-height:1.3;position:relative}
 #cards svg.px{width:40px;height:40px}#cards small{font-size:13px;font-weight:400}
+#pickHint{text-align:center;font-weight:800}
+#cards .picked{outline:4px solid var(--hi);outline-offset:2px}
+#cards.one button{grid-column:1/-1}
 #draw{background:#d92d55}#coop{background:#087f68}#goGuess{background:#1466c4}
 #cards .live::after{content:'';position:absolute;top:12px;left:12px;width:14px;height:14px;border-radius:50%;background:var(--hi);box-shadow:0 0 0 3px #fff;animation:blink 1.2s infinite alternate}
 @keyframes blink{to{opacity:.3}}
 #owner{display:block;background:var(--panel);border-radius:20px;padding:12px 16px}#owner summary{font-weight:800;cursor:pointer}#owner button{width:100%;margin:10px 0 0}
-#lobby .chatbtn{position:fixed;bottom:calc(14px + env(safe-area-inset-bottom));left:16px;z-index:5;margin:0;border-radius:99px;background:#d92d55;padding-inline:26px}
+#lobby .chatbtn{position:fixed;bottom:calc(14px + env(safe-area-inset-bottom));left:16px;z-index:5;margin:0;width:60px;height:60px;padding:14px;border-radius:50%;background:#d92d55}
+.chatbtn svg{width:100%;height:100%;display:block}
+.chatbtn[data-n]:not([data-n=""])::after{content:attr(data-n);position:absolute;top:-4px;right:-4px;min-width:22px;height:22px;padding:0 5px;border-radius:99px;background:var(--hi);color:#2a1a5e;font-size:13px;font-weight:800;line-height:22px}
 #mine li,#pinlist li{background:var(--soft);border-radius:16px;padding:4px 6px;padding-inline-start:12px}
 #shCode{font-size:34px;font-weight:800;letter-spacing:6px;text-align:center}
 #shareDlg input{width:100%;margin:0;font-size:14px}
@@ -107,6 +112,9 @@ dialog button{width:100%;margin:0}
 .hurry{display:inline-block;color:#e0315c!important;animation:hurry .5s ease-in-out infinite alternate}
 @keyframes hurry{to{transform:scale(1.14)}}
 .tp{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.tp select,.tp input{flex:1;margin:0}
+.tpm{flex:1 0 100%;display:flex;align-items:center;gap:10px}
+.tp .tpm input{padding:0;background:none;box-shadow:none;accent-color:var(--grape)}
+.tpm output{min-width:80px;text-align:center;font-weight:800}
 </style>
 </head>
 <body>
@@ -146,6 +154,7 @@ dialog button{width:100%;margin:0}
   <div id="tiles" dir="ltr"></div>
   <div class="row2"><button id="copyTop"><i data-px="copy"></i>نسخ الكود</button><button id="share" class="go"><i data-px="share"></i>مشاركة</button></div>
   <div id="modes" class="view">
+    <p id="pickHint"></p>
     <nav id="cards">
       <button id="draw"><i data-px="pencil"></i>ارسم<small>لوحتك الخاصة في الغرفة</small></button>
       <button id="coop"><i data-px="grid"></i>ارسم معاً<small>لوحة واحدة للجميع</small></button>
@@ -158,7 +167,7 @@ dialog button{width:100%;margin:0}
   </div>
   <div id="modeGuess" class="view" hidden><button class="backmode">رجوع للغرفة</button><section class="box"><h2>ارسم وخمّن</h2><div id="guess" style="display:flex;flex-direction:column;gap:14px"></div></section></div>
   <div id="modeVs" class="view" hidden><button class="backmode">رجوع للغرفة</button><section class="box"><h2>التحدي</h2><div id="vs" style="display:flex;flex-direction:column;gap:14px"></div></section></div>
-  <button class="chatbtn">الشات</button>
+  <button class="chatbtn" aria-label="الشات"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5h16a1.5 1.5 0 0 1 1.5 1.5v9a1.5 1.5 0 0 1-1.5 1.5H10l-5 4v-4H4A1.5 1.5 0 0 1 2.5 16V7A1.5 1.5 0 0 1 4 5.5z"/><path d="M8 11.5h.01M12 11.5h.01M16 11.5h.01" stroke-width="3"/></svg></button>
 </main>
 <dialog id="shareDlg">
   <h2>ادعُ أصدقاءك</h2>
@@ -463,6 +472,7 @@ const CSS = `
 #loupe[hidden]{display:none}
 #board nav{flex-wrap:nowrap}
 #board nav button{font-size:16px;padding:6px 9px;margin:2px}
+#board nav .chatbtn{position:relative;flex:none;width:42px;padding:8px}
 #board nav .savebtn{background:#13855a;color:#fff}
 `;
 
@@ -1021,31 +1031,32 @@ function openBoard(key, toGallery, collab, duel) {
     })] : []));
 
   // ===== واجهة الرسم: شريط علوي + لوحات مقسّمة + أدوات وألوان في ثلاثة صفوف =====
-  const moreBtn = btn('المزيد', () => { files.hidden = true; pro.hidden = !pro.hidden; });
-  const fileBtn = btn('ملف', () => { pro.hidden = true; files.hidden = !files.hidden; });
+  const moreBtn = btn('المزيد', () => { pro.hidden = !pro.hidden; });
   const ic = (txt, label, fn) => { const x = btn(txt, fn); x.className = 'ic'; x.setAttribute('aria-label', label); return x; };
   const grp = (title, ...kids) => h('section', { className: 'grp' }, h('h3', { textContent: title }), h('div', { className: 'g2' }, ...kids));
   const sheet = (el, title, parts) => el.replaceChildren(h('div', { className: 'sh' }, h('b', { textContent: title }), btn('✕', () => { el.hidden = true; })), ...parts);
   wipe.className = 'bad';
   const [lay, eyeB, symB, pure, dith, copyB, flipX, flipY, rot, gridB] = [...pro.children];
-  sheet(pro, 'أدوات متقدمة', [grp('الطبقات', lay, eyeB), grp('الرسم', symB, pure, dith), grp('التحديد والتحويل', copyB, flipX, flipY, rot), grp('العرض', gridB), wipe]);
+  sheet(pro, 'المزيد', [grp('الطبقات', lay, eyeB), grp('الرسم', symB, pure, dith), grp('التحديد والتحويل', copyB, flipX, flipY, rot), grp('العرض', gridB), wipe]);
   const fk = [...files.children];
   sheet(files, 'الملف والتصدير', [grp('تصدير صورة', ...fk.filter(x => /PNG|مقارنة/.test(x.textContent))),
     grp('المشروع والمعرض', ...fk.filter(x => !/PNG|مقارنة|مرجع/.test(x.textContent))), grp('صورة مرجعية', ...fk.filter(x => /مرجع/.test(x.textContent)))]);
-  [pro, files].forEach(el => ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'wheel'].forEach(t => el.addEventListener(t, e => e.stopPropagation())));
+  // أقسام الملف والتصدير تنتقل إلى لوحة «المزيد»
+  pro.firstChild.after(...[...files.children].slice(1));
+  [pro].forEach(el => ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'wheel'].forEach(t => el.addEventListener(t, e => e.stopPropagation())));
   stage.addEventListener('pointerdown', e => {
-    if (pro.hidden && files.hidden) return root.classList.add('inking');
-    if (pro.contains(e.target) || files.contains(e.target)) return;
-    e.stopPropagation(); pro.hidden = files.hidden = true;
+    if (pro.hidden) return root.classList.add('inking');
+    if (pro.contains(e.target)) return;
+    e.stopPropagation(); pro.hidden = true;
   }, true);
   ['pointerup', 'pointercancel'].forEach(t => stage.addEventListener(t, () => root.classList.remove('inking')));
-  stage.append(sizes, hud, pro, files);
+  stage.append(sizes, hud, pro);
   root = h('div', { id: 'board' }, h('style', { textContent: CSS }),
-    h('nav', {}, btn('رجوع', closeBoard), ic('↶', 'تراجع', () => step(undo, redo)), ic('↷', 'إعادة', () => step(redo, undo)), h('i', { className: 'grow' }), Object.assign(btn('حفظ', () => png(Math.max(1, Math.round(1024 / Math.max(n, nh))))), { className: 'savebtn' }), moreBtn, fileBtn),
+    h('nav', {}, btn('رجوع', closeBoard), ic('↶', 'تراجع', () => step(undo, redo)), ic('↷', 'إعادة', () => step(redo, undo)), h('i', { className: 'grow' }), Object.assign(btn('حفظ', () => png(Math.max(1, Math.round(1024 / Math.max(n, nh))))), { className: 'savebtn' }), moreBtn),
     ...(collab ? [who] : []), stage,
     h('div', { id: 'tools' }, ...toolBar, cbtn, thick),
     cpPanel, sizeFly, sizeWin, pin, ...GROUPS.map(g => g.fly));
-  if (cur) root.querySelector('nav').append(h('button', { className: 'chatbtn', textContent: 'الشات' }));
+  if (cur) root.querySelector('nav').append(h('button', { className: 'chatbtn', ariaLabel: 'الشات', innerHTML: document.querySelector('#lobby .chatbtn').innerHTML }));
   onKey = e => {
     if (e.target.closest?.('input')) return;
     if (e.ctrlKey || e.metaKey) {
@@ -1059,6 +1070,7 @@ function openBoard(key, toGallery, collab, duel) {
   };
   addEventListener('keydown', onKey);
   document.body.style.overflow = 'hidden';
+  root.dataset.game = key === cur ? 'draw' : key.startsWith('c-') ? 'coop' : key.startsWith('g-') ? 'guess' : key.startsWith('v-') ? 'vs' : '';
   document.body.append(root);
   if (cur) badge();
   const gif = () => {
@@ -1192,8 +1204,6 @@ function mode(id) { for (const m of ['modes', 'modeGuess', 'modeVs']) $('#' + m)
 const tab = t => { $('#joinBox').hidden = t !== 'join'; $('#newBox').hidden = t !== 'new'; };
 $('#tabJoin').onclick = () => tab('join');
 $('#tabNew').onclick = () => tab('new');
-$('#goGuess').onclick = () => mode('modeGuess');
-$('#goVs').onclick = () => mode('modeVs');
 document.querySelectorAll('.backmode').forEach(b => b.onclick = () => mode('modes'));
 // زر رجوع الهاتف: يغلق آخر ما فُتح
 const deep = () => !!(document.querySelector('dialog[open]') || root || !$('#chat').hidden || !$('#lobby').hidden || $('#menu').hidden);
@@ -1275,7 +1285,7 @@ async function enter(id, code) {
   if (code) await set(at(`keys/${id}/${uid}`), code);
   await update(at(`members/${id}/${uid}`), { name, online: true });
   stop(cur !== id);
-  cur = id;
+  cur = id; seenGame = undefined;
   sessionStorage.setItem('room', id); room = null; members = {}; gallery = {};
   history.replaceState(history.state, '', location.pathname);
   $('#home').hidden = true; $('#lobby').hidden = false; mode('modes');
@@ -1329,6 +1339,7 @@ function render() {
     if (owner && id !== uid) li.append(el('button', { className: 'bad', onclick: run(() => kick(id)) }, 'طرد'));
     return li;
   }));
+  applyGame();
   renderGallery(owner);
   renderRound();
 }
@@ -1451,7 +1462,7 @@ function renderGuess() {
   gInfo.textContent = gs === false ? 'الوضع غير مفعّل: أضف قاعدة guess في Firebase'
     : win ? `${win.name} خمّن الكلمة: ${win.word}`
     : live ? (mine ? 'أنت الرسام في هذه الجولة' : `${name(r.by)} يرسم، الكلمة من ${r.len} أحرف`)
-    : r ? `انتهى الوقت${r.word ? `، الكلمة كانت: ${r.word}` : ''}` : `ارسم كلمة ودع البقية يخمّنون خلال ${gs?.sec || 90} ثانية`;
+    : r ? `انتهى الوقت${r.word ? `، الكلمة كانت: ${r.word}` : ''}` : `ارسم كلمة ودع البقية يخمّنون خلال ${gs?.sec >= 300 && gs.sec % 60 === 0 ? `${gs.sec / 60} دقيقة` : `${gs?.sec || 90} ثانية`}`;
   gImg.hidden = !gs?.img;
   if (gs?.img) gImg.src = gs.img;
   gIn.hidden = gTry.hidden = !live || mine;
@@ -1463,7 +1474,7 @@ async function startGuess() {
   const id = cur, word = GW[Math.random() * GW.length | 0], t = Date.now() + offset;
   let sec = gs?.sec || 90;
   const r = { by: uid, at: t, h: gHash(word), len: word.length }, put = r => update(at(`guess/${id}`), { r, img: null, win: null });
-  await put({ ...r, sec }).catch(() => { sec = 90; return put(r); });
+  await put({ ...r, sec }).catch(() => { sec = 90; toast('قواعد Firebase رفضت الوقت المختار، ستكون الجولة 90 ثانية'); return put(r); });
   gWord = { at: t, word };
   let last = '';
   const send = img => {
@@ -1492,13 +1503,21 @@ const vsTime = timePick(0, true);
 const vsWord = el('input', { type: 'checkbox' }), vsWordLabel = el('label', {}, vsWord, ' كلمة عشوائية');
 function timePick(def, none) {
   const opt = (value, textContent) => el('option', { value, textContent });
-  const sel = el('select', { ariaLabel: 'الوقت' }, ...[60, 90, 120, 180].map(v => opt(v, `${v} ثانية`)), opt('x', 'قيمة يدوية'), ...(none ? [opt(0, 'بلا وقت')] : []));
+  const sel = el('select', { ariaLabel: 'الوقت' }, ...[60, 90, 120, 180].map(v => opt(v, `${v} ثانية`)), opt('x', 'قيمة يدوية'), opt('m', 'بالدقائق (شريط)'), ...(none ? [opt(0, 'بلا وقت')] : []));
   const num = el('input', { type: 'number', min: 10, max: 900, placeholder: 'من 10 إلى 900 ثانية', ariaLabel: 'عدد الثواني', hidden: true });
+  const range = el('input', { type: 'range', min: 5, max: 45, step: 1, value: 5, ariaLabel: 'عدد الدقائق' });
+  const out = el('output'), slide = el('div', { className: 'tpm', hidden: true }, range, out);
+  const sync = () => { num.hidden = sel.value !== 'x'; slide.hidden = sel.value !== 'm'; out.textContent = `${range.value} دقيقة`; };
+  range.oninput = sync;
   sel.value = def;
-  sel.addEventListener('change', () => num.hidden = sel.value !== 'x');
-  const get = () => sel.value === 'x' ? Math.min(900, Math.max(10, Math.round(+num.value) || def || 90)) : +sel.value;
-  const put = v => { sel.value = [60, 90, 120, 180].includes(v) ? v : 'x'; num.hidden = sel.value !== 'x'; if (!num.hidden) num.value = v; };
-  return { box: el('div', { className: 'tp' }, el('span', {}, 'الوقت'), sel, num), sel, num, get, put };
+  sel.addEventListener('change', sync);
+  const get = () => sel.value === 'm' ? range.value * 60 : sel.value === 'x' ? Math.min(900, Math.max(10, Math.round(+num.value) || def || 90)) : +sel.value;
+  const put = v => {
+    sel.value = [60, 90, 120, 180].includes(v) ? v : v >= 300 && v <= 2700 && v % 60 === 0 ? 'm' : 'x';
+    if (sel.value === 'm') range.value = v / 60; else if (sel.value === 'x') num.value = v;
+    sync();
+  };
+  return { box: el('div', { className: 'tp' }, el('span', {}, 'الوقت'), sel, num, slide), sel, num, get, put };
 }
 const vsClock = el('div', { className: 'clock', hidden: true });
 let vsEnd = 0, vsId, beeped = 0;
@@ -1590,7 +1609,7 @@ function badge() {
   const key = `seen:${cur}`;
   if (!$('#chat').hidden && msgs.length) localStorage.setItem(key, msgs.at(-1).at);
   const seen = +localStorage.getItem(key) || 0, n = msgs.filter(m => m.by !== uid && m.at > seen).length;
-  document.querySelectorAll('.chatbtn').forEach(b => b.textContent = n ? `الشات (${n})` : 'الشات');
+  document.querySelectorAll('.chatbtn').forEach(b => { b.dataset.n = n || ''; b.ariaLabel = n ? `الشات، ${n} رسائل جديدة` : 'الشات'; });
 }
 function renderChat(down) {
   const list = $('#msgs'), stick = down || list.scrollHeight - list.scrollTop - list.clientHeight < 60;
@@ -1794,8 +1813,39 @@ $('#del').onclick = run(async () => {
 });
 $('#solo').onclick = () => openBoard('solo');
 const toGal = () => room?.pinned ? (img, n) => toGallery(img, n).catch(() => toast('تعذر الحفظ في المعرض')) : null;
-$('#draw').onclick = () => openBoard(cur, toGal());
-$('#coop').onclick = () => openBoard(`c-${cur}`, toGal(), { n: 32, start: startCollab });
+// ===== اللعبة يختارها صاحب الغرفة فقط، والبقية يلعبون ما اختاره =====
+const GAMES = {
+  draw: { card: '#draw', name: 'ارسم', open: () => openBoard(cur, toGal()) },
+  coop: { card: '#coop', name: 'ارسم معاً', open: () => openBoard(`c-${cur}`, toGal(), { n: 32, start: startCollab }) },
+  guess: { card: '#goGuess', name: 'ارسم وخمّن', open: () => mode('modeGuess') },
+  vs: { card: '#goVs', name: 'التحدي', open: () => mode('modeVs') }
+};
+for (const [key, game] of Object.entries(GAMES)) $(game.card).onclick = () => {
+  if (!room) return;
+  if (room.owner === uid) {
+    if (room.game !== key) update(at(`rooms/${cur}`), { game: key }).catch(() => toast('قواعد Firebase تمنع حفظ اللعبة'));
+  } else if (room.game !== key) return;
+  game.open();
+};
+let seenGame;
+function applyGame() {
+  const owner = room.owner === uid, pick = GAMES[room.game] ? room.game : null;
+  for (const [key, game] of Object.entries(GAMES)) {
+    $(game.card).hidden = !owner && key !== pick;
+    $(game.card).classList.toggle('picked', key === pick);
+  }
+  $('#cards').classList.toggle('one', !owner);
+  $('#pickHint').textContent = owner ? 'اختر اللعبة التي سيلعبها الجميع' : pick ? 'اختار صاحب الغرفة هذه اللعبة' : 'بانتظار صاحب الغرفة ليختار لعبة';
+  if (seenGame === pick) return;
+  const first = seenGame === undefined;
+  seenGame = pick;
+  if (owner || first) return;
+  // تغيّرت اللعبة: نخرج اللاعب من اللعبة السابقة إلى الغرفة
+  const open = document.querySelector('#board')?.dataset.game;
+  if (open && open !== pick) closeBoard();
+  if ((!$('#modeGuess').hidden && pick !== 'guess') || (!$('#modeVs').hidden && pick !== 'vs')) mode('modes');
+  if (pick) toast(`اختار صاحب الغرفة: ${GAMES[pick].name}`);
+}
 $('#back').onclick = run(async () => { stop(true); await home(); });
 const invite = () => `${location.origin}${location.pathname}#${room.code}`;
 const copy = async (text, b) => {
