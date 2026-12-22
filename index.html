@@ -18,6 +18,7 @@
 // ملاحظة: حُذف عامل الخدمة sw.js لأن المتصفحات لا تسمح بتسجيله من داخل ملف HTML واحد.
 </script>
 <meta name="theme-color" content="#6d3df5">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <title>ارسم بيكسل</title>
 <link href="https://fonts.googleapis.com/css2?family=Baloo+Bhaijaan+2:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
@@ -69,43 +70,103 @@ canvas{width:40px;height:40px}
 .wave i{width:4px;border-radius:4px;background:var(--grape)}
 .ico{display:block;width:21px;height:21px;margin:auto}
 #toast{position:fixed;z-index:9;bottom:20px;inset-inline:20px;background:#2a1a5e;color:#fff;border-radius:18px;padding:12px;text-align:center}
+.view{display:flex;flex-direction:column;gap:14px;animation:pop .22s ease-out}
+@keyframes pop{from{opacity:0;transform:translateY(12px) scale(.97)}}
+#menu{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+#menu button{margin:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;min-height:136px;padding:10px 4px;border-radius:24px;font-size:17px;line-height:1.3;background:#d92d55}
+#menu #openRooms{background:#087f68}#menu #openPinned{background:#1466c4}
+button:disabled{opacity:.45;cursor:default}
+svg.px{width:52px;height:52px;fill:currentColor;shape-rendering:crispEdges}
+#gear{background:var(--panel);color:var(--ink);padding:10px;width:48px}#gear svg{width:28px;height:28px;display:block}
+.backmenu{align-self:flex-start;background:var(--panel);color:var(--ink)}
+dialog{margin:auto;border:0;border-radius:28px;padding:18px;width:min(92vw,400px);background:var(--panel);color:var(--ink)}
+dialog[open]{display:flex;flex-direction:column;gap:10px;animation:pop .22s ease-out}
+dialog::backdrop{background:#1d1442aa}
+dialog button{width:100%;margin:0}
+#settings #demo,#settings #mute{min-height:48px;font-size:19px;border-radius:16px}
+#settings #mute{background:var(--soft);color:var(--ink)}
+#vol{box-shadow:none;background:none;accent-color:var(--grape)}
+#lobby{animation:fade .22s;padding-bottom:72px}@keyframes fade{from{opacity:0}}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.row2 button,.top button{margin:0}.row2 button{display:flex;align-items:center;justify-content:center;gap:8px}
+.row2 svg.px{width:20px;height:20px}
+.top{display:flex;align-items:center;gap:8px}.top h2{flex:1;text-align:center;overflow-wrap:anywhere}
+.backmode{align-self:flex-start;background:var(--panel);color:var(--ink)}
+#cards{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#cards button{margin:0;display:flex;flex-direction:column;align-items:center;gap:6px;padding:14px 8px;border-radius:24px;line-height:1.3;position:relative}
+#cards svg.px{width:40px;height:40px}#cards small{font-size:13px;font-weight:400}
+#draw{background:#d92d55}#coop{background:#087f68}#goGuess{background:#1466c4}
+#cards .live::after{content:'';position:absolute;top:12px;left:12px;width:14px;height:14px;border-radius:50%;background:var(--hi);box-shadow:0 0 0 3px #fff;animation:blink 1.2s infinite alternate}
+@keyframes blink{to{opacity:.3}}
+#owner{display:block;background:var(--panel);border-radius:20px;padding:12px 16px}#owner summary{font-weight:800;cursor:pointer}#owner button{width:100%;margin:10px 0 0}
+#lobby .chatbtn{position:fixed;bottom:calc(14px + env(safe-area-inset-bottom));left:16px;z-index:5;margin:0;border-radius:99px;background:#d92d55;padding-inline:26px}
+#mine li,#pinlist li{background:var(--soft);border-radius:16px;padding:4px 6px;padding-inline-start:12px}
+#shCode{font-size:34px;font-weight:800;letter-spacing:6px;text-align:center}
+#shareDlg input{width:100%;margin:0;font-size:14px}
+.clock{align-self:center;direction:ltr;font-size:44px;font-weight:800;background:var(--soft);border-radius:18px;padding:0 24px}
+.hurry{display:inline-block;color:#e0315c!important;animation:hurry .5s ease-in-out infinite alternate}
+@keyframes hurry{to{transform:scale(1.14)}}
+.tp{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.tp select,.tp input{flex:1;margin:0}
 </style>
 </head>
 <body>
-<header><h1>ارسم بيكسل</h1><button id="mute">الصوت: يعمل</button></header>
+<header><h1>ارسم بيكسل</h1><button id="gear" aria-label="الإعدادات" data-px="gear"></button></header>
 <main id="home">
-  <button id="demo" class="go">جرّب الرسم الآن (تجربة)</button>
   <p id="note" class="box" hidden></p>
   <input id="nick" maxlength="20" placeholder="اسمك المستعار">
-  <section class="box">
-    <h2>ادخل بكود</h2>
-    <input id="code" maxlength="6" placeholder="ABC234" dir="ltr">
-    <button id="join" class="go">دخول الغرفة</button>
-  </section>
-  <section class="box">
-    <h2>غرفة جديدة</h2>
-    <input id="title" maxlength="30" placeholder="اسم الغرفة">
-    <button id="temp" class="go">إنشاء غرفة مؤقتة</button>
-    <button id="pin">إنشاء غرفة مثبتة</button>
-  </section>
-  <section class="box"><h2>غرفي</h2><ul id="mine"></ul></section>
-  <button id="solo">ارسم لوحدك</button>
+  <nav id="menu" class="view">
+    <button id="solo"><i data-px="pencil"></i>اللعب الفردي</button>
+    <button id="openRooms"><i data-px="people"></i>الغرف</button>
+    <button id="openPinned"><i data-px="pin"></i>الغرف المثبتة</button>
+  </nav>
+  <div id="roomsView" class="view" hidden>
+    <button class="backmenu">رجوع للرئيسية</button>
+    <div class="row2"><button id="tabJoin" class="go">ادخل بكود</button><button id="tabNew">أنشئ غرفة</button></div>
+    <section class="box view" id="joinBox" hidden><h2>ادخل بكود</h2><input id="code" maxlength="6" placeholder="ABC234" dir="ltr"><button id="join" class="go">دخول الغرفة</button></section>
+    <section class="box view" id="newBox" hidden><h2>غرفة جديدة</h2><input id="title" maxlength="30" placeholder="اسم الغرفة"><button id="temp" class="go">إنشاء غرفة مؤقتة</button><button id="pin">إنشاء غرفة مثبتة</button></section>
+    <section class="box"><h2>غرفي المؤقتة</h2><small>تُحذف بعد 24 ساعة من إنشائها</small><ul id="mine"></ul></section>
+  </div>
+  <div id="pinnedView" class="view" hidden>
+    <button class="backmenu">رجوع للرئيسية</button>
+    <section class="box"><h2>الغرف المثبتة</h2><ul id="pinlist"></ul></section>
+  </div>
+</main>
+<dialog id="settings">
+  <h2>الإعدادات</h2>
+  <button id="demo">تجربة اللعب</button>
+  <button id="mute">الصوت: يعمل</button>
+  <label for="vol">صوت المؤثرات</label><input id="vol" type="range" min="0" max="100">
+  <button id="fs">ملء الشاشة</button>
+  <p id="fshint" hidden>متصفحك لا يدعم ملء الشاشة. على الآيفون: من زر المشاركة اختر «إضافة إلى الشاشة الرئيسية»، ثم افتح اللعبة من أيقونتها.</p>
   <button id="google">احفظ غرفي بحساب Google</button>
-</main>
+  <form method="dialog"><button class="go">إغلاق</button></form>
+</dialog>
 <main id="lobby" hidden>
-  <h2 id="rname"></h2>
+  <div class="top"><button id="back">رجوع</button><h2 id="rname"></h2></div>
   <div id="tiles" dir="ltr"></div>
-  <button id="share" class="go">شارك رابط الدعوة</button>
-  <section class="box"><h2>اللاعبون</h2><ul id="players"></ul></section>
-  <section class="box" id="gal" hidden><h2>المعرض</h2><div id="gallist" style="display:flex;flex-direction:column;gap:14px"></div></section>
-  <section class="box"><h2>التحدي</h2><div id="vs" style="display:flex;flex-direction:column;gap:14px"></div></section>
-  <section class="box"><h2>ارسم وخمّن</h2><div id="guess" style="display:flex;flex-direction:column;gap:14px"></div></section>
+  <div class="row2"><button id="copyTop"><i data-px="copy"></i>نسخ الكود</button><button id="share" class="go"><i data-px="share"></i>مشاركة</button></div>
+  <div id="modes" class="view">
+    <nav id="cards">
+      <button id="draw"><i data-px="pencil"></i>ارسم<small>لوحتك الخاصة في الغرفة</small></button>
+      <button id="coop"><i data-px="grid"></i>ارسم معاً<small>لوحة واحدة للجميع</small></button>
+      <button id="goGuess"><i data-px="quest"></i>ارسم وخمّن<small>ارسم كلمة والبقية يخمّنون</small></button>
+      <button id="goVs"><i data-px="cup"></i>التحدي<small>حتى 4 رسّامين ثم التصويت</small></button>
+    </nav>
+    <section class="box"><h2>اللاعبون</h2><ul id="players"></ul></section>
+    <section class="box" id="gal" hidden><h2>المعرض</h2><div id="gallist" style="display:flex;flex-direction:column;gap:14px"></div></section>
+    <details id="owner" hidden><summary>أدوات المالك</summary><button id="recode">غيّر الكود</button><button id="del" class="bad">احذف الغرفة</button></details>
+  </div>
+  <div id="modeGuess" class="view" hidden><button class="backmode">رجوع للغرفة</button><section class="box"><h2>ارسم وخمّن</h2><div id="guess" style="display:flex;flex-direction:column;gap:14px"></div></section></div>
+  <div id="modeVs" class="view" hidden><button class="backmode">رجوع للغرفة</button><section class="box"><h2>التحدي</h2><div id="vs" style="display:flex;flex-direction:column;gap:14px"></div></section></div>
   <button class="chatbtn">الشات</button>
-  <button id="draw" class="go">ارسم</button>
-  <button id="coop" class="go">ارسم معاً (لوحة مشتركة)</button>
-  <div id="owner" hidden><button id="recode">غيّر الكود</button><button id="del" class="bad">احذف الغرفة</button></div>
-  <button id="back">رجوع</button>
 </main>
+<dialog id="shareDlg">
+  <h2>ادعُ أصدقاءك</h2>
+  <p id="shCode" dir="ltr"></p><button id="copyCode">انسخ الكود</button>
+  <input id="shLink" readonly dir="ltr"><button id="copyLink">انسخ الرابط</button>
+  <button id="native" class="go">مشاركة عبر التطبيقات</button>
+  <form method="dialog"><button class="bad">إغلاق</button></form>
+</dialog>
 <div id="chat" hidden>
   <div class="row"><button id="cx">✕</button><button id="font">الخط</button><button id="speed">1x</button></div>
   <ul id="msgs"></ul><small id="typing"></small><div id="replying" hidden></div><div id="emoji" hidden></div><div id="preview"></div>
@@ -1042,7 +1103,8 @@ function openBoard(key, toGallery, collab, duel) {
       if (!info.isConnected) return;
       const left = duel.end ? Math.max(0, Math.ceil((duel.end - Date.now() - offset) / 1000)) : null;
       info.textContent = `${duel.word || ''} ${left === null ? '' : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`}`;
-      if (left === 0 && n === duel.n) { duel.done(snap()); return closeBoard(); }
+      info.classList.toggle('hurry', left !== null && left <= 10);
+      if (left === 0 && n === duel.n) { duel.done(snap()); toast('انتهى الوقت'); return closeBoard(); }
       setTimeout(clock, 500);
     };
     setTimeout(clock, 500);
@@ -1100,7 +1162,7 @@ function avatar(seed) {
   g.beginPath(); g.arc(40, 45 + (h >>> 16) % 6, 14, .4, Math.PI - .4); g.stroke();
   return cv;
 }
-let muted = localStorage.getItem('muted') === '1', audio;
+let muted = localStorage.getItem('muted') === '1', audio, vol = +(localStorage.getItem('vol') ?? .5);
 const label = () => $('#mute').textContent = muted ? 'الصوت: صامت' : 'الصوت: يعمل';
 label();
 $('#mute').onclick = () => { muted = !muted; localStorage.setItem('muted', muted ? '1' : '0'); label(); };
@@ -1109,7 +1171,7 @@ function beep(...notes) {
   audio ||= new AudioContext();
   notes.forEach((f, i) => {
     const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + i * .07;
-    o.type = 'square'; o.frequency.value = f; g.gain.value = .04;
+    o.type = 'square'; o.frequency.value = f; g.gain.value = .08 * vol;
     o.connect(g).connect(audio.destination); o.start(t); o.stop(t + .06);
   });
 }
@@ -1119,10 +1181,55 @@ document.addEventListener('click', e => { if (e.target.closest('button')) beep(5
 let uid, cur, room, members = {}, gallery = {}, subs = [], started = false, presence = null;
 // ===== وضع التجربة: يعمل الرسم كاملاً حتى بدون اتصال بـ Firebase =====
 $('#demo').onclick = () => openBoard('demo');
+// ===== التنقل والإعدادات =====
+const PX = { pencil: [6,15,30,60,120,240,224,192], people: [24,60,126,255,126,102,102,102], pin: [126,60,60,60,126,255,24,24], gear: [24,90,60,231,231,60,90,24], share: [6,6,24,96,96,24,6,6], copy: [62,34,250,138,142,136,136,248], quest: [60,102,6,12,24,24,0,24], cup: [255,189,189,126,60,24,60,126], grid: [240,240,240,240,15,15,15,15] };
+document.querySelectorAll('[data-px]').forEach(e => e.innerHTML = `<svg class="px" viewBox="0 0 8 8" aria-hidden="true">${PX[e.dataset.px].flatMap((r, y) => [...Array(8)].map((_, x) => r & 128 >> x ? `<rect x="${x}" y="${y}" width="1" height="1"/>` : '')).join('')}</svg>`);
+function show(view) { for (const id of ['menu', 'roomsView', 'pinnedView']) $('#' + id).hidden = id !== view; scrollTo(0, 0); }
+$('#openRooms').onclick = () => show('roomsView');
+$('#openPinned').onclick = () => show('pinnedView');
+document.querySelectorAll('.backmenu').forEach(b => b.onclick = () => show('menu'));
+function mode(id) { for (const m of ['modes', 'modeGuess', 'modeVs']) $('#' + m).hidden = m !== id; scrollTo(0, 0); }
+const tab = t => { $('#joinBox').hidden = t !== 'join'; $('#newBox').hidden = t !== 'new'; };
+$('#tabJoin').onclick = () => tab('join');
+$('#tabNew').onclick = () => tab('new');
+$('#goGuess').onclick = () => mode('modeGuess');
+$('#goVs').onclick = () => mode('modeVs');
+document.querySelectorAll('.backmode').forEach(b => b.onclick = () => mode('modes'));
+// زر رجوع الهاتف: يغلق آخر ما فُتح
+const deep = () => !!(document.querySelector('dialog[open]') || root || !$('#chat').hidden || !$('#lobby').hidden || $('#menu').hidden);
+const guard = () => { if (deep() && !history.state?.g) history.pushState({ g: 1 }, ''); };
+addEventListener('click', () => setTimeout(guard), true);
+addEventListener('popstate', () => {
+  if (location.hash) return;
+  const d = document.querySelector('dialog[open]');
+  if (d) d.close();
+  else if (root) closeBoard();
+  else if (!$('#chat').hidden) $('#chat').hidden = true;
+  else if (!$('#lobby').hidden) $('#modes').hidden ? mode('modes') : $('#back').click();
+  else show('menu');
+  guard();
+});
+const sheet = $('#settings'), docEl = document.documentElement;
+$('#gear').onclick = () => { $('#fshint').hidden = true; sheet.showModal(); };
+for (const id of ['#demo', '#google']) $(id).addEventListener('click', () => sheet.close());
+$('#vol').value = vol * 100;
+$('#vol').oninput = e => { vol = e.target.value / 100; localStorage.setItem('vol', vol); };
+$('#vol').onchange = () => beep(660);
+const fsOn = docEl.requestFullscreen || docEl.webkitRequestFullscreen;
+const fsEl = () => document.fullscreenElement || document.webkitFullscreenElement;
+$('#fs').hidden = !fsOn && navigator.standalone === true;
+$('#fs').onclick = () => {
+  if (!fsOn) return void ($('#fshint').hidden = false);
+  sheet.close();
+  if (fsEl()) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+  else fsOn.call(docEl)?.catch?.(() => toast('تعذّر ملء الشاشة'));
+};
+document.onfullscreenchange = document.onwebkitfullscreenchange = () => $('#fs').textContent = fsEl() ? 'الخروج من ملء الشاشة' : 'ملء الشاشة';
 const FB = 'https://www.gstatic.com/firebasejs/10.12.2/firebase-';
 const fb = await Promise.all(['app', 'auth', 'database'].map(m => import(`${FB}${m}.js`))).then(mods => Object.assign({}, ...mods), () => null);
 if (!fb) {
-  $('#home').querySelectorAll(':scope > .box:not(#note), #nick, #solo, #google').forEach(e => e.hidden = true);
+  $('#openRooms').disabled = $('#openPinned').disabled = $('#nick').hidden = $('#google').hidden = true;
+  $('#solo').onclick = $('#demo').onclick;
   $('#note').hidden = false;
   $('#note').textContent = 'وضع التجربة: الرسم يعمل كاملاً هنا. أما الغرف والتحدي والشات فتحتاج اتصالاً بـ Firebase وتعمل بعد الرفع على جيت هب.';
   await new Promise(() => {});
@@ -1170,8 +1277,8 @@ async function enter(id, code) {
   stop(cur !== id);
   cur = id;
   sessionStorage.setItem('room', id); room = null; members = {}; gallery = {};
-  history.replaceState(null, '', location.pathname);
-  $('#home').hidden = true; $('#lobby').hidden = false;
+  history.replaceState(history.state, '', location.pathname);
+  $('#home').hidden = true; $('#lobby').hidden = false; mode('modes');
   const lost = () => gone(id, 'لم تعد عضواً في هذه الغرفة');
   subs.push(onValue(at(`rooms/${id}`), s => {
     room = s.val();
@@ -1321,19 +1428,30 @@ const gIn = el('input', { placeholder: 'اكتب تخمينك', maxLength: 20 })
 const gTry = el('button', { textContent: 'خمّن', className: 'go', onclick: run(tryGuess) });
 const gNew = el('button', { textContent: 'ابدأ جولة وارسم', onclick: run(startGuess) });
 gIn.onkeydown = e => { if (e.key === 'Enter') gTry.click(); };
-$('#guess').append(gInfo, gImg, gIn, gTry, gNew, gPts);
+const gClock = el('div', { className: 'clock', hidden: true }), gTime = timePick(90, false);
+let gEnd = 0, gSaved, gWord = null;
+gTime.box.onchange = () => {
+  if (gTime.sel.value === 'x' && !gTime.num.value) return;
+  set(at(`guess/${cur}/sec`), gTime.get()).catch(() => toast('قواعد Firebase تمنع حفظ الوقت'));
+};
+$('#guess').append(gClock, gInfo, gImg, gIn, gTry, gTime.box, gNew, gPts);
 function watchGuess(id) {
   gs = {}; gIn.value = '';
   subs.push(onValue(at(`guess/${id}`), s => { gs = s.val() || {}; renderGuess(); }, () => { gs = false; renderGuess(); }));
 }
 function renderGuess() {
   clearTimeout(gTimer);
-  const r = gs?.r, win = gs?.win, left = r ? r.at + 90000 - Date.now() - offset : 0;
+  const r = gs?.r, win = gs?.win, left = r ? r.at + (r.sec || 90) * 1000 - Date.now() - offset : 0;
   const live = !!r && !win && left > 0, mine = r?.by === uid, name = u => members[u]?.name || 'لاعب';
+  $('#goGuess').classList.toggle('live', live);
+  gEnd = live ? r.at + (r.sec || 90) * 1000 : 0;
+  gTime.box.hidden = live || gs === false || room?.owner !== uid;
+  if (gs && gs.sec !== gSaved) gTime.put((gSaved = gs.sec) || 90);
+  if (r && !live && !win && gWord?.at === r.at) { set(at(`guess/${cur}/r/word`), gWord.word).catch(() => {}); gWord = null; }
   gInfo.textContent = gs === false ? 'الوضع غير مفعّل: أضف قاعدة guess في Firebase'
     : win ? `${win.name} خمّن الكلمة: ${win.word}`
     : live ? (mine ? 'أنت الرسام في هذه الجولة' : `${name(r.by)} يرسم، الكلمة من ${r.len} أحرف`)
-    : r ? 'انتهى الوقت' : 'ارسم كلمة ودع البقية يخمّنون خلال 90 ثانية';
+    : r ? `انتهى الوقت${r.word ? `، الكلمة كانت: ${r.word}` : ''}` : `ارسم كلمة ودع البقية يخمّنون خلال ${gs?.sec || 90} ثانية`;
   gImg.hidden = !gs?.img;
   if (gs?.img) gImg.src = gs.img;
   gIn.hidden = gTry.hidden = !live || mine;
@@ -1343,14 +1461,17 @@ function renderGuess() {
 }
 async function startGuess() {
   const id = cur, word = GW[Math.random() * GW.length | 0], t = Date.now() + offset;
-  await update(at(`guess/${id}`), { r: { by: uid, at: t, h: gHash(word), len: word.length }, img: null, win: null });
+  let sec = gs?.sec || 90;
+  const r = { by: uid, at: t, h: gHash(word), len: word.length }, put = r => update(at(`guess/${id}`), { r, img: null, win: null });
+  await put({ ...r, sec }).catch(() => { sec = 90; return put(r); });
+  gWord = { at: t, word };
   let last = '';
   const send = img => {
     if (gs?.r?.at !== t) return;
     if (gs.win) { toast(`${gs.win.name} خمّنها!`); return closeBoard(); }
     if (img !== last) { last = img; set(at(`guess/${id}/img`), img).catch(() => {}); }
   };
-  openBoard(`g-${id}-${t}`, null, null, { n: 32, word, end: t + 90000, done: send, live: send });
+  openBoard(`g-${id}-${t}`, null, null, { n: 32, word, end: t + sec * 1000, done: send, live: send });
 }
 async function tryGuess() {
   const r = gs?.r, id = cur, word = gIn.value.trim();
@@ -1367,8 +1488,35 @@ let vs = { art: {} }, vsTimer, offset = 0;
 onValue(at('.info/serverTimeOffset'), s => offset = s.val() || 0);
 const vsSize = el('select', { ariaLabel: 'مقاس التحدي' }, ...[16, 32, 48, 64, 128].map(v => el('option', { value: v, textContent: `${v}×${v}` })));
 vsSize.value = 32;
-const vsTime = el('select', { ariaLabel: 'المؤقت' }, ...[[0, 'بلا مؤقت'], [60, 'دقيقة'], [180, '3 دقائق'], [300, '5 دقائق']].map(([value, textContent]) => el('option', { value, textContent })));
+const vsTime = timePick(0, true);
 const vsWord = el('input', { type: 'checkbox' }), vsWordLabel = el('label', {}, vsWord, ' كلمة عشوائية');
+function timePick(def, none) {
+  const opt = (value, textContent) => el('option', { value, textContent });
+  const sel = el('select', { ariaLabel: 'الوقت' }, ...[60, 90, 120, 180].map(v => opt(v, `${v} ثانية`)), opt('x', 'قيمة يدوية'), ...(none ? [opt(0, 'بلا وقت')] : []));
+  const num = el('input', { type: 'number', min: 10, max: 900, placeholder: 'من 10 إلى 900 ثانية', ariaLabel: 'عدد الثواني', hidden: true });
+  sel.value = def;
+  sel.addEventListener('change', () => num.hidden = sel.value !== 'x');
+  const get = () => sel.value === 'x' ? Math.min(900, Math.max(10, Math.round(+num.value) || def || 90)) : +sel.value;
+  const put = v => { sel.value = [60, 90, 120, 180].includes(v) ? v : 'x'; num.hidden = sel.value !== 'x'; if (!num.hidden) num.value = v; };
+  return { box: el('div', { className: 'tp' }, el('span', {}, 'الوقت'), sel, num), sel, num, get, put };
+}
+const vsClock = el('div', { className: 'clock', hidden: true });
+let vsEnd = 0, vsId, beeped = 0;
+setInterval(() => {
+  const now = Date.now() + offset;
+  for (const [box, end] of [[gClock, gEnd], [vsClock, vsEnd]]) {
+    const s = end ? Math.ceil((end - now) / 1000) : 0;
+    box.hidden = s <= 0;
+    box.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+    box.classList.toggle('hurry', s <= 10);
+    if (s > 0 && s <= 5 && box.offsetParent && beeped !== s) { beeped = s; beep(880); }
+  }
+  // انتهى وقت التحدي: تُعرض النتائج بما أُرسل، بعد مهلة للإرسال التلقائي
+  if (vsEnd && vsId === cur && now > vsEnd + 5000 && !vs.open && Object.values(vs.done || {}).some(Boolean)) {
+    vsEnd = 0;
+    set(at(`rounds/${cur}/open`), serverTimestamp()).catch(() => {});
+  }
+}, 250);
 const WORDS = 'قطة بيت شجرة سمكة سيف تفاحة قمر شمس وردة سيارة مفتاح فطر قلعة شبح كعكة صاروخ'.split(' ');
 function saveCompare(list) {
   Promise.all(list.filter(Boolean).map(src => new Promise(ok => { const i = new Image(); i.onload = () => ok(i); i.src = src; }))).then(imgs => {
@@ -1385,6 +1533,7 @@ function watchRound(id) {
 }
 function renderRound() {
   if (!room) return;
+  vsId = cur; vsEnd = vs.meta?.sec && !vs.open ? vs.meta.at + vs.meta.sec * 1000 : 0;
   clearTimeout(vsTimer);
   const id = cur, path = `rounds/${id}`, { meta, open, art } = vs, out = [];
   const btn = (textContent, fn, className = '') => el('button', { textContent, className, onclick: run(fn) });
@@ -1394,6 +1543,7 @@ function renderRound() {
   const mine = slots.find(([, u]) => u === uid)?.[0];
   if (!meta) out.push(el('span', {}, room.owner === uid ? 'اختر المقاس وابدأ جولة' : 'بانتظار المالك ليبدأ جولة'));
   else if (!open) {
+    out.push(vsClock);
     out.push(el('span', {}, `مقاس ${meta.n}×${meta.n}${meta.word ? `، ارسم: ${meta.word}` : ''}`), ...slots.map(([k, u]) => el('span', {}, `${name(u)}${vs.done?.[k] ? ' ✓ انتهى' : ' يرسم'}`)));
     if (!mine && slots.length < 4) out.push(btn('انضم', () => set(at(`${path}/slots/${[1, 2, 3, 4].find(k => !vs.slots?.[k])}`), uid), 'go'));
     else if (mine && !vs.done?.[mine]) out.push(btn('ارسم للتحدي', () => openBoard(`v-${id}-${meta.at}`, null, null, {
@@ -1419,7 +1569,7 @@ function renderRound() {
     })), btn('صورة المقارنة', () => saveCompare(slots.map(([k]) => art[k]))));
   }
   if (vs.scores) out.push(el('small', {}, `النقاط: ${Object.entries(vs.scores).map(([u, p]) => `${name(u)} ${p}`).join('، ')}`));
-  if (room.owner === uid) out.push(vsSize, vsTime, vsWordLabel, btn(meta ? 'جولة جديدة' : 'ابدأ تحدياً', async () => {
+  if (room.owner === uid) out.push(vsSize, vsTime.box, vsWordLabel, btn(meta ? 'جولة جديدة' : 'ابدأ تحدياً', async () => {
     if (meta && !open && !confirm('إنهاء الجولة الحالية؟')) return;
     if (open) {
       const up = {};
@@ -1427,8 +1577,9 @@ function renderRound() {
       if (Object.keys(up).length) await update(at(`scores/${id}`), up);
     }
     await remove(at(path));
-    await set(at(`${path}/meta`), { n: +vsSize.value, at: Date.now() + offset, ...(+vsTime.value && { sec: +vsTime.value }), ...(vsWord.checked && { word: WORDS[Math.floor(Math.random() * WORDS.length)] }) });
+    await set(at(`${path}/meta`), { n: +vsSize.value, at: Date.now() + offset, ...(vsTime.get() && { sec: vsTime.get() }), ...(vsWord.checked && { word: WORDS[Math.floor(Math.random() * WORDS.length)] }) });
   }));
+  $('#goVs').classList.toggle('live', !!vs.meta);
   $('#vs').replaceChildren(...out);
 }
 // ===== الشات والصوتيات =====
@@ -1615,18 +1766,19 @@ async function destroy(id, code) {
 async function home() {
   stop(); cur = null;
   sessionStorage.removeItem('room');
-  $('#lobby').hidden = true; $('#home').hidden = false;
+  $('#lobby').hidden = true; $('#home').hidden = false; $('#shareDlg').close();
   const rooms = (await get(at(`myrooms/${uid}`))).val() || {};
-  const items = [];
+  const items = [], pins = [];
   for (const [id, r] of Object.entries(rooms)) {
     if (r.mine && !r.pinned && Date.now() - r.createdAt > 864e5) { destroy(id, r.code).catch(() => {}); continue; }
-    items.push(el('li', {}, el('span', {}, `${r.name} (${r.pinned ? 'مثبتة' : 'مؤقتة'})`),
+    (r.pinned ? pins : items).push(el('li', {}, el('span', {}, r.name),
       el('button', { onclick: run(() => enter(id).catch(async e => {
         if (!/permission/i.test(String(e))) throw e;
         await remove(at(`myrooms/${uid}/${id}`)); toast('لم تعد هذه الغرفة متاحة'); await home();
       })) }, 'ادخل')));
   }
-  $('#mine').replaceChildren(...(items.length ? items : [el('li', {}, 'لا غرف بعد. أنشئ أول غرفة من الأعلى')]));
+  $('#mine').replaceChildren(...(items.length ? items : [el('li', {}, 'لا غرف مؤقتة بعد. أنشئ غرفة من الأعلى')]));
+  $('#pinlist').replaceChildren(...(pins.length ? pins : [el('li', {}, 'لا غرف مثبتة بعد. أنشئها من قسم الغرف')]));
 }
 
 $('#nick').value = localStorage.getItem('nick') || '';
@@ -1645,13 +1797,17 @@ const toGal = () => room?.pinned ? (img, n) => toGallery(img, n).catch(() => toa
 $('#draw').onclick = () => openBoard(cur, toGal());
 $('#coop').onclick = () => openBoard(`c-${cur}`, toGal(), { n: 32, start: startCollab });
 $('#back').onclick = run(async () => { stop(true); await home(); });
-$('#share').onclick = async () => {
-  const url = `${location.origin}${location.pathname}#${room.code}`;
-  try {
-    if (navigator.share) await navigator.share({ title: 'ارسم معي', url });
-    else { await navigator.clipboard.writeText(url); toast('نُسخ الرابط'); }
-  } catch { /* أغلق المستخدم نافذة المشاركة */ }
+const invite = () => `${location.origin}${location.pathname}#${room.code}`;
+const copy = async (text, b) => {
+  b.dataset.h ||= b.innerHTML;
+  try { await navigator.clipboard.writeText(text); b.textContent = '✓ تم النسخ'; }
+  catch { b.textContent = 'تعذّر النسخ'; }
+  setTimeout(() => b.innerHTML = b.dataset.h, 1500);
 };
+$('#share').onclick = () => { $('#shCode').textContent = room.code; $('#shLink').value = invite(); $('#native').hidden = !navigator.share; $('#shareDlg').showModal(); };
+$('#copyTop').onclick = $('#copyCode').onclick = e => copy(room.code, e.currentTarget);
+$('#copyLink').onclick = e => copy(invite(), e.currentTarget);
+$('#native').onclick = () => navigator.share({ title: 'ارسم معي', url: invite() }).catch(() => {});
 $('#google').onclick = run(async () => {
   try { await linkWithPopup(auth.currentUser, new GoogleAuthProvider()); $('#google').hidden = true; toast('تم الربط'); }
   catch (e) {
@@ -1663,6 +1819,7 @@ $('#google').onclick = run(async () => {
 const fromLink = () => {
   const code = location.hash.slice(1);
   if (!code) return;
+  show('roomsView'); tab('join');
   $('#code').value = code.toUpperCase();
   if ($('#nick').value) run(() => join(code))();
   else toast('اكتب اسمك ثم اضغط دخول الغرفة');
