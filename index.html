@@ -97,7 +97,6 @@ dialog button{width:100%;margin:0}
 #cards svg.px{width:40px;height:40px}#cards small{font-size:13px;font-weight:400}
 #pickHint{text-align:center;font-weight:800}
 #cards .picked{outline:4px solid var(--hi);outline-offset:2px}
-#cards.one button{grid-column:1/-1}
 #draw{background:#d92d55}#coop{background:#087f68}#goGuess{background:#1466c4}
 #cards .live::after{content:'';position:absolute;top:12px;left:12px;width:14px;height:14px;border-radius:50%;background:var(--hi);box-shadow:0 0 0 3px #fff;animation:blink 1.2s infinite alternate}
 @keyframes blink{to{opacity:.3}}
@@ -112,9 +111,7 @@ dialog button{width:100%;margin:0}
 .hurry{display:inline-block;color:#e0315c!important;animation:hurry .5s ease-in-out infinite alternate}
 @keyframes hurry{to{transform:scale(1.14)}}
 .tp{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.tp select,.tp input{flex:1;margin:0}
-.tpm{flex:1 0 100%;display:flex;align-items:center;gap:10px}
-.tp .tpm input{padding:0;background:none;box-shadow:none;accent-color:var(--grape)}
-.tpm output{min-width:80px;text-align:center;font-weight:800}
+input[type=checkbox]{width:22px;height:22px;min-height:0;padding:0;margin:0 6px;box-shadow:none;vertical-align:middle;accent-color:var(--grape)}
 </style>
 </head>
 <body>
@@ -444,6 +441,15 @@ const CSS = `
 #cp .pitem i{flex:1;width:auto;height:auto;border-radius:0}
 @keyframes pin{from{opacity:0;transform:translateY(14px)}}
 #stage #mini{width:calc(64px*min(1,var(--r,1)));height:auto}
+#duelbar{position:absolute;right:6px;bottom:6px;z-index:8;display:flex;align-items:center;gap:6px;direction:rtl}
+#board #duelbar button{margin:0;min-height:40px;font-size:15px;background:#087f68;color:#fff}
+#duelbar b{background:var(--panel);border-radius:99px;padding:2px 10px;font-size:15px}
+#ring{width:44px;height:44px;flex:none;border-radius:50%;display:grid;place-items:center}
+#ring i{width:34px;height:34px;border-radius:50%;background:var(--panel);display:grid;place-items:center;font-style:normal;font-size:12px;font-weight:800;direction:ltr}
+#lock{display:none;position:absolute;inset:0;z-index:6}
+#board.done #lock{display:block}
+#board.done #tools,#board.done .cbtn,#board.done #sizebtn,#board.done nav button:not(:first-child):not(.chatbtn){pointer-events:none;opacity:.35}
+#board.inking #duelbar{opacity:.3;pointer-events:none}
 #board #sizebtn{position:absolute;left:6px;bottom:6px;z-index:3;margin:0;font-size:15px;min-height:38px}
 .sback{position:fixed;inset:0;z-index:40;background:#000a;display:grid;place-items:center;padding:16px}
 .sback[hidden]{display:none}
@@ -1045,6 +1051,7 @@ function openBoard(key, toGallery, collab, duel) {
   pro.firstChild.after(...[...files.children].slice(1));
   [pro].forEach(el => ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'wheel'].forEach(t => el.addEventListener(t, e => e.stopPropagation())));
   stage.addEventListener('pointerdown', e => {
+    if (e.target.closest('#duelbar,#lock')) return;
     if (pro.hidden) return root.classList.add('inking');
     if (pro.contains(e.target)) return;
     e.stopPropagation(); pro.hidden = true;
@@ -1059,12 +1066,12 @@ function openBoard(key, toGallery, collab, duel) {
   if (cur) root.querySelector('nav').append(h('button', { className: 'chatbtn', ariaLabel: 'الشات', innerHTML: document.querySelector('#lobby .chatbtn').innerHTML }));
   onKey = e => {
     if (e.target.closest?.('input')) return;
-    if (e.ctrlKey || e.metaKey) {
+    if ((e.ctrlKey || e.metaKey) && !root.classList.contains('done')) {
       if (e.code !== 'KeyZ' && e.code !== 'KeyY') return;
       e.preventDefault();
       return e.code === 'KeyY' || e.shiftKey ? step(redo, undo) : step(undo, redo);
     }
-    if (stroke) return;
+    if (stroke || root.classList.contains('done')) return;
     if (KEYS[e.code]) pick(KEYS[e.code]);
     else if (/^[1-4]$/.test(e.key)) setBrush(+e.key);
   };
@@ -1104,22 +1111,45 @@ function openBoard(key, toGallery, collab, duel) {
   load(last);
   if (duel) {
     sizes.disabled = true;
-    root.querySelector('nav').append(btn('انتهيت', () => {
-      if (n !== duel.n) return toast('المقاس لا يطابق مقاس التحدي');
-      duel.done(snap()); closeBoard();
-    }));
-    const info = h('span');
-    root.querySelector('nav').append(info);
-    if (duel.live) { const t = setInterval(() => info.isConnected ? duel.live(snap()) : clearInterval(t), 700); }
+    let finished = !!duel.finished, busy = false;
+    const ring = h('span', { id: 'ring' }, h('i'));
+    const finish = btn('', async () => {
+      if (busy) return;
+      const timeOver = () => duel.end && Date.now() + offset >= duel.end;
+      if (!finished) {
+        if (!confirm(duel.ask)) return;
+        if (timeOver() || !ring.isConnected) return;
+      } else if (timeOver()) return toast('انتهى الوقت، لا يمكن الرجوع');
+      busy = true;
+      const next = !finished;
+      lock(next);
+      try { await (next ? duel.done(snap()) : duel.undo()); }
+      catch { lock(!next); toast('تعذر الإرسال، حاول مرة أخرى'); }
+      busy = false;
+    });
+    const lock = on => { finished = on; root.classList.toggle('done', on); finish.textContent = on ? 'تراجع عن الانتهاء' : 'انتهيت'; pro.hidden = true; closeFlys(); cpPanel.hidden = true; };
+    const bar = h('div', { id: 'duelbar' }, ring, finish, ...(duel.word ? [h('b', { textContent: duel.word })] : []));
+    bar.onpointerdown = e => e.stopPropagation();
+    stage.append(h('div', { id: 'lock', onpointerdown: e => e.stopPropagation() }), bar);
+    lock(finished);
+    if (duel.live) { const t = setInterval(() => ring.isConnected ? duel.live(snap()) : clearInterval(t), 700); }
     const clock = () => {
-      if (!info.isConnected) return;
+      if (!ring.isConnected) return;
+      const over = duel.over?.();
+      if (over) { toast(over); return closeBoard(); }
       const left = duel.end ? Math.max(0, Math.ceil((duel.end - Date.now() - offset) / 1000)) : null;
-      info.textContent = `${duel.word || ''} ${left === null ? '' : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`}`;
-      info.classList.toggle('hurry', left !== null && left <= 10);
-      if (left === 0 && n === duel.n) { duel.done(snap()); toast('انتهى الوقت'); return closeBoard(); }
-      setTimeout(clock, 500);
+      const part = left === null ? 1 : Math.min(1, left / duel.total);
+      ring.style.background = `conic-gradient(hsl(${Math.round(120 * part)} 80% 42%) ${part * 360}deg, #8884 0)`;
+      ring.firstChild.textContent = left === null ? '∞' : left < 60 ? left : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+      ring.setAttribute('aria-label', left === null ? 'بدون وقت' : `بقي ${left} ثانية`);
+      ring.classList.toggle('hurry', left !== null && left <= 10);
+      if (left === 0) {
+        if (!finished) duel.done(snap()).catch(() => toast('تعذر إرسال الرسمة'));
+        toast('انتهى الوقت'); return closeBoard();
+      }
+      setTimeout(clock, 250);
     };
-    setTimeout(clock, 500);
+    clock();
   }
   if (collab) {
     sizes.disabled = true;
@@ -1285,7 +1315,7 @@ async function enter(id, code) {
   if (code) await set(at(`keys/${id}/${uid}`), code);
   await update(at(`members/${id}/${uid}`), { name, online: true });
   stop(cur !== id);
-  cur = id; seenGame = undefined;
+  cur = id; seenGame = undefined; cfgSeen = undefined;
   sessionStorage.setItem('room', id); room = null; members = {}; gallery = {};
   history.replaceState(history.state, '', location.pathname);
   $('#home').hidden = true; $('#lobby').hidden = false; mode('modes');
@@ -1439,50 +1469,72 @@ const gIn = el('input', { placeholder: 'اكتب تخمينك', maxLength: 20 })
 const gTry = el('button', { textContent: 'خمّن', className: 'go', onclick: run(tryGuess) });
 const gNew = el('button', { textContent: 'ابدأ جولة وارسم', onclick: run(startGuess) });
 gIn.onkeydown = e => { if (e.key === 'Enter') gTry.click(); };
-const gClock = el('div', { className: 'clock', hidden: true }), gTime = timePick(90, false);
-let gEnd = 0, gSaved, gWord = null;
+const gClock = el('div', { className: 'clock', hidden: true }), gTime = timePick(90, true);
+let gEnd = 0, gSaved, gWord = null, gFinished = 0;
+const gResume = el('button', { textContent: 'العودة إلى لوحتي', className: 'go', onclick: () => openGuessBoard() });
+const gStop = el('button', { textContent: 'أنهِ الجولة', className: 'bad', onclick: run(async () => {
+  if (confirm('إنهاء الجولة الحالية؟')) await update(at(`guess/${cur}`), { r: null, img: null, win: null });
+}) });
 gTime.box.onchange = () => {
   if (gTime.sel.value === 'x' && !gTime.num.value) return;
   set(at(`guess/${cur}/sec`), gTime.get()).catch(() => toast('قواعد Firebase تمنع حفظ الوقت'));
 };
-$('#guess').append(gClock, gInfo, gImg, gIn, gTry, gTime.box, gNew, gPts);
+$('#guess').append(gClock, gInfo, gImg, gIn, gTry, gTime.box, gNew, gResume, gStop, gPts);
 function watchGuess(id) {
   gs = {}; gIn.value = '';
   subs.push(onValue(at(`guess/${id}`), s => { gs = s.val() || {}; renderGuess(); }, () => { gs = false; renderGuess(); }));
 }
 function renderGuess() {
   clearTimeout(gTimer);
-  const r = gs?.r, win = gs?.win, left = r ? r.at + (r.sec || 90) * 1000 - Date.now() - offset : 0;
+  const r = gs?.r, win = gs?.win, sec = r?.sec ?? 90, left = !r ? 0 : sec ? r.at + sec * 1000 - Date.now() - offset : Infinity;
   const live = !!r && !win && left > 0, mine = r?.by === uid, name = u => members[u]?.name || 'لاعب';
   $('#goGuess').classList.toggle('live', live);
-  gEnd = live ? r.at + (r.sec || 90) * 1000 : 0;
-  gTime.box.hidden = live || gs === false || room?.owner !== uid;
-  if (gs && gs.sec !== gSaved) gTime.put((gSaved = gs.sec) || 90);
+  gEnd = live && sec ? r.at + sec * 1000 : 0;
+  gTime.box.hidden = live || gs === false;
+  gTime.sel.disabled = gTime.num.disabled = room?.owner !== uid;
+  if (gs && gs.sec !== gSaved) gTime.put((gSaved = gs.sec) ?? 90);
   if (r && !live && !win && gWord?.at === r.at) { set(at(`guess/${cur}/r/word`), gWord.word).catch(() => {}); gWord = null; }
   gInfo.textContent = gs === false ? 'الوضع غير مفعّل: أضف قاعدة guess في Firebase'
     : win ? `${win.name} خمّن الكلمة: ${win.word}`
     : live ? (mine ? 'أنت الرسام في هذه الجولة' : `${name(r.by)} يرسم، الكلمة من ${r.len} أحرف`)
-    : r ? `انتهى الوقت${r.word ? `، الكلمة كانت: ${r.word}` : ''}` : `ارسم كلمة ودع البقية يخمّنون خلال ${gs?.sec >= 300 && gs.sec % 60 === 0 ? `${gs.sec / 60} دقيقة` : `${gs?.sec || 90} ثانية`}`;
+    : r ? `انتهى الوقت${r.word ? `، الكلمة كانت: ${r.word}` : ''}` : `ارسم كلمة ودع البقية يخمّنون ${(gs?.sec ?? 90) ? `خلال ${gs?.sec ?? 90} ثانية` : 'بدون وقت'}`;
   gImg.hidden = !gs?.img;
   if (gs?.img) gImg.src = gs.img;
   gIn.hidden = gTry.hidden = !live || mine;
   gNew.hidden = live || gs === false;
+  gResume.hidden = !live || !mine || gWord?.at !== r.at;
+  gStop.hidden = !live || !!sec || !(mine || room?.owner === uid);
   gPts.textContent = Object.entries(gs?.pts || {}).map(([u, v]) => `${name(u)} ${v}`).join('، ');
-  if (live) gTimer = setTimeout(renderGuess, left + 100);
+  if (live && sec) gTimer = setTimeout(renderGuess, left + 100);
 }
 async function startGuess() {
   const id = cur, word = GW[Math.random() * GW.length | 0], t = Date.now() + offset;
-  let sec = gs?.sec || 90;
+  let sec = gs?.sec ?? 90;
   const r = { by: uid, at: t, h: gHash(word), len: word.length }, put = r => update(at(`guess/${id}`), { r, img: null, win: null });
   await put({ ...r, sec }).catch(() => { sec = 90; toast('قواعد Firebase رفضت الوقت المختار، ستكون الجولة 90 ثانية'); return put(r); });
-  gWord = { at: t, word };
-  let last = '';
-  const send = img => {
-    if (gs?.r?.at !== t) return;
-    if (gs.win) { toast(`${gs.win.name} خمّنها!`); return closeBoard(); }
-    if (img !== last) { last = img; set(at(`guess/${id}/img`), img).catch(() => {}); }
+  gWord = { at: t, word, sec };
+  openGuessBoard();
+}
+function openGuessBoard() {
+  if (!gWord) return;
+  const id = cur, { at: t, word, sec } = gWord;
+  let last = '', seen = false;
+  const send = async img => {
+    if (gs?.r?.at !== t || gs.win || img === last) return;
+    last = img; await set(at(`guess/${id}/img`), img).catch(e => { last = ''; throw e; });
   };
-  openBoard(`g-${id}-${t}`, null, null, { n: 32, word, end: t + sec * 1000, done: send, live: send });
+  openBoard(`g-${id}-${t}`, null, null, {
+    n: 32, word, total: sec, end: sec ? t + sec * 1000 : 0, finished: gFinished === t,
+    ask: 'هل انتهيت من الرسم؟',
+    done: async img => { await send(img); gFinished = t; },
+    undo: async () => { gFinished = 0; },
+    live: img => send(img).catch(() => {}),
+    over: () => {
+      if (cur !== id) return 'انتهت الجولة';
+      if (gs?.r?.at === t) { seen = true; return gs.win ? `${gs.win.name} خمّنها!` : ''; }
+      return seen ? 'انتهت الجولة' : '';
+    }
+  });
 }
 async function tryGuess() {
   const r = gs?.r, id = cur, word = gIn.value.trim();
@@ -1503,24 +1555,22 @@ const vsTime = timePick(0, true);
 const vsWord = el('input', { type: 'checkbox' }), vsWordLabel = el('label', {}, vsWord, ' كلمة عشوائية');
 function timePick(def, none) {
   const opt = (value, textContent) => el('option', { value, textContent });
-  const sel = el('select', { ariaLabel: 'الوقت' }, ...[60, 90, 120, 180].map(v => opt(v, `${v} ثانية`)), opt('x', 'قيمة يدوية'), opt('m', 'بالدقائق (شريط)'), ...(none ? [opt(0, 'بلا وقت')] : []));
+  const sel = el('select', { ariaLabel: 'الوقت' }, ...[60, 90, 120, 180].map(v => opt(v, `${v} ثانية`)), opt('x', 'قيمة يدوية'), ...(none ? [opt(0, 'بدون وقت')] : []));
   const num = el('input', { type: 'number', min: 10, max: 900, placeholder: 'من 10 إلى 900 ثانية', ariaLabel: 'عدد الثواني', hidden: true });
-  const range = el('input', { type: 'range', min: 5, max: 45, step: 1, value: 5, ariaLabel: 'عدد الدقائق' });
-  const out = el('output'), slide = el('div', { className: 'tpm', hidden: true }, range, out);
-  const sync = () => { num.hidden = sel.value !== 'x'; slide.hidden = sel.value !== 'm'; out.textContent = `${range.value} دقيقة`; };
-  range.oninput = sync;
   sel.value = def;
+  const sync = () => { num.hidden = sel.value !== 'x'; };
   sel.addEventListener('change', sync);
-  const get = () => sel.value === 'm' ? range.value * 60 : sel.value === 'x' ? Math.min(900, Math.max(10, Math.round(+num.value) || def || 90)) : +sel.value;
-  const put = v => {
-    sel.value = [60, 90, 120, 180].includes(v) ? v : v >= 300 && v <= 2700 && v % 60 === 0 ? 'm' : 'x';
-    if (sel.value === 'm') range.value = v / 60; else if (sel.value === 'x') num.value = v;
-    sync();
-  };
-  return { box: el('div', { className: 'tp' }, el('span', {}, 'الوقت'), sel, num, slide), sel, num, get, put };
+  const get = () => sel.value === 'x' ? Math.min(900, Math.max(10, Math.round(+num.value) || def || 90)) : +sel.value;
+  const put = v => { sel.value = [60, 90, 120, 180, 0].includes(v) ? v : 'x'; if (sel.value === 'x') num.value = v; sync(); };
+  return { box: el('div', { className: 'tp' }, el('span', {}, 'الوقت'), sel, num), sel, num, get, put };
 }
 const vsClock = el('div', { className: 'clock', hidden: true });
-let vsEnd = 0, vsId, beeped = 0;
+let vsEnd = 0, vsId, beeped = 0, cfgSeen;
+const saveCfg = () => {
+  if (room?.owner !== uid || (vsTime.sel.value === 'x' && !vsTime.num.value)) return;
+  update(at(`rooms/${cur}`), { cfg: { n: +vsSize.value, sec: vsTime.get(), word: vsWord.checked } }).catch(() => toast('قواعد Firebase تمنع حفظ الإعدادات'));
+};
+vsSize.onchange = vsWord.onchange = vsTime.box.onchange = saveCfg;
 setInterval(() => {
   const now = Date.now() + offset;
   for (const [box, end] of [[gClock, gEnd], [vsClock, vsEnd]]) {
@@ -1566,11 +1616,13 @@ function renderRound() {
     out.push(el('span', {}, `مقاس ${meta.n}×${meta.n}${meta.word ? `، ارسم: ${meta.word}` : ''}`), ...slots.map(([k, u]) => el('span', {}, `${name(u)}${vs.done?.[k] ? ' ✓ انتهى' : ' يرسم'}`)));
     if (!mine && slots.length < 4) out.push(btn('انضم', () => set(at(`${path}/slots/${[1, 2, 3, 4].find(k => !vs.slots?.[k])}`), uid), 'go'));
     else if (mine && !vs.done?.[mine]) out.push(btn('ارسم للتحدي', () => openBoard(`v-${id}-${meta.at}`, null, null, {
-      n: meta.n, word: meta.word, end: meta.sec && meta.at + meta.sec * 1000,
-      done: img => Promise.all([set(at(`${path}/art/${mine}`), { img, n: meta.n }), set(at(`${path}/done/${mine}`), true)])
-        .catch(() => toast('تعذر إرسال الرسمة'))
+      n: meta.n, word: meta.word, total: meta.sec, end: meta.sec && meta.at + meta.sec * 1000,
+      ask: 'هل انتهيت من الرسم؟ إذا انتهى الجميع تظهر النتائج ولا يمكن الرجوع.',
+      done: async img => { await set(at(`${path}/art/${mine}`), { img, n: meta.n }); await set(at(`${path}/done/${mine}`), true); },
+      undo: () => remove(at(`${path}/done/${mine}`)),
+      over: () => cur !== id || vs.meta?.at !== meta.at ? 'انتهت الجولة' : vs.open ? 'ظهرت النتائج' : ''
     }), 'go'));
-    else if (mine) out.push(btn('إلغاء «انتهيت»', () => remove(at(`${path}/done/${mine}`))));
+    else if (mine && !(meta.sec && Date.now() + offset >= meta.at + meta.sec * 1000)) out.push(btn('تراجع عن الانتهاء', () => remove(at(`${path}/done/${mine}`))));
     if (vs.slots?.[1] && vs.slots?.[2] && slots.every(([k]) => vs.done?.[k])) set(at(`${path}/open`), serverTimestamp()).catch(() => {});
   } else {
     const left = Math.ceil((open + 3000 - Date.now() - offset) / 1000);
@@ -1588,7 +1640,15 @@ function renderRound() {
     })), btn('صورة المقارنة', () => saveCompare(slots.map(([k]) => art[k]))));
   }
   if (vs.scores) out.push(el('small', {}, `النقاط: ${Object.entries(vs.scores).map(([u, p]) => `${name(u)} ${p}`).join('، ')}`));
-  if (room.owner === uid) out.push(vsSize, vsTime.box, vsWordLabel, btn(meta ? 'جولة جديدة' : 'ابدأ تحدياً', async () => {
+  const owner = room.owner === uid, cfg = JSON.stringify(room.cfg || null);
+  if (cfg !== cfgSeen) {
+    cfgSeen = cfg;
+    const c = room.cfg || { n: 32, sec: 0, word: false };
+    vsSize.value = c.n; vsTime.put(c.sec); vsWord.checked = c.word;
+  }
+  vsSize.disabled = vsTime.sel.disabled = vsTime.num.disabled = vsWord.disabled = !owner;
+  out.push(el('b', {}, owner ? 'إعدادات الجولة القادمة' : 'إعدادات صاحب الغرفة'), vsSize, vsTime.box, vsWordLabel);
+  if (owner) out.push(btn(meta ? 'جولة جديدة' : 'ابدأ تحدياً', async () => {
     if (meta && !open && !confirm('إنهاء الجولة الحالية؟')) return;
     if (open) {
       const up = {};
@@ -1831,10 +1891,9 @@ let seenGame;
 function applyGame() {
   const owner = room.owner === uid, pick = GAMES[room.game] ? room.game : null;
   for (const [key, game] of Object.entries(GAMES)) {
-    $(game.card).hidden = !owner && key !== pick;
+    $(game.card).disabled = !owner && key !== pick;
     $(game.card).classList.toggle('picked', key === pick);
   }
-  $('#cards').classList.toggle('one', !owner);
   $('#pickHint').textContent = owner ? 'اختر اللعبة التي سيلعبها الجميع' : pick ? 'اختار صاحب الغرفة هذه اللعبة' : 'بانتظار صاحب الغرفة ليختار لعبة';
   if (seenGame === pick) return;
   const first = seenGame === undefined;
